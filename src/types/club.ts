@@ -9,20 +9,21 @@ export type Club = {
   memberCount?: number;
 };
 
-const normalizeRole = (v: any): Club["role"] => {
+const normalizeRole = (v: unknown): Club["role"] => {
   const s = String(v ?? "").toLowerCase();
   return s === "member" || s === "eboard" || s === "owner" ? (s as Club["role"]) : undefined;
 };
 
-export const fromJsonClub = (v: any): Club | null => {
-  if (!v) return null;
+export const fromJsonClub = (input: unknown): Club | null => {
+  if (!input || typeof input !== "object") return null;
+  const v = input as Record<string, unknown>;
 
   const id = Number(v.id);
   const name = typeof v.name === "string" ? v.name : (typeof v.title === "string" ? v.title : "");
 
   if (!Number.isFinite(id) || !name) return null;
 
-  const logo = v.logo ?? v.thumbnailUrl ?? v.image ?? undefined;
+  const logo = [v.logo, v.thumbnailUrl, v.image].find((src): src is string => typeof src === "string");
 
   return {
     id,
@@ -36,7 +37,8 @@ export const fromJsonClub = (v: any): Club | null => {
 };
 
 // Accepts: an array, or an envelope { clubs: [...] }
-export const fromJsonClubs = (input: any): Club[] => {
-  const arr = Array.isArray(input) ? input : (Array.isArray(input?.clubs) ? input.clubs : []);
-  return arr.map(fromJsonClub).filter(Boolean) as Club[];
+export const fromJsonClubs = (input: unknown): Club[] => {
+  const envelope = (input as { clubs?: unknown } | null)?.clubs;
+  const arr: unknown[] = Array.isArray(input) ? input : Array.isArray(envelope) ? envelope : [];
+  return arr.map(fromJsonClub).filter((club): club is Club => club !== null);
 };

@@ -2,11 +2,15 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
-  fullyParallel: false,
-  workers: 1,
+  // Every page keeps its own mock data, so tests can't affect each other.
+  fullyParallel: true,
+  workers: 3,
+  forbidOnly: Boolean(process.env.CI),
   use: {
     baseURL: 'http://127.0.0.1:5174',
     viewport: { width: 1440, height: 1000 },
+    // The share popover's COPY button writes to the clipboard.
+    permissions: ['clipboard-read', 'clipboard-write'],
     trace: 'retain-on-failure',
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {},

@@ -3,7 +3,7 @@
 This doc covers how to run the frontend locally and what it expects from the backend API.
 
 ## Prerequisites
-- Node.js (LTS recommended)
+- Node.js 22 (Vite 7 needs 20.19+ or 22.12+)
 - npm
 
 ## Install

@@ -150,14 +150,14 @@ test('create flows end to end: save a draft, resume it, post it, and create a cl
   await expect(page).toHaveURL(/\/club\/1\/event\/new$/);
 
   await page.getByLabel('Event title').fill('E2E Draft Event');
+  await page.getByLabel('Starts').fill('2031-11-01');
+  await page.getByLabel('Start time').fill('17:00');
   await page.getByRole('button', { name: 'SAVE DRAFT', exact: true }).click();
   await expect(page).toHaveURL(/\/event\/create$/);
   await expect(page.getByText('E2E Draft Event', { exact: true }).first()).toBeVisible();
 
   await page.locator('a', { hasText: 'E2E Draft Event' }).first().click();
   await expect(page.getByLabel('Event title')).toHaveValue('E2E Draft Event');
-  await page.getByLabel('Starts').fill('2026-11-01');
-  await page.getByLabel('Start time').fill('17:00');
   await page.getByLabel('Location').fill('Great Hall');
   await page.getByRole('button', { name: 'POST EVENT', exact: true }).click();
   await expect(page).toHaveURL(/\/event\/\d+$/);

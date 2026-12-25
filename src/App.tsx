@@ -24,6 +24,7 @@ function App() {
         <Route path="/club/:clubId/event/new" element={<EventForm />} />
         <Route path="/club/:clubId" element={<Club />} />
         <Route path="/event/create" element={<EventCreateStep1 />} />
+        <Route path="/event/:eventId/edit" element={<EventForm />} />
         <Route path="/event/:eventId" element={<EventPage />} />
         <Route path="/my-clubs" element={<MyClubs />} />
         <Route path="/create" element={<Create />} />

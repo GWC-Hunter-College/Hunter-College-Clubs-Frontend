@@ -125,10 +125,35 @@ test.describe('the mock matches the real API', () => {
     expect((await call(page, 'POST', '/clubs', { body: { club: { name: 'X' }, tags: ['ARTS'] } })).json.errors).toEqual([{ field: 'tags', message: 'there\'s no topic called "ARTS"' }]);
   });
 
+  test('updating events', async ({ page }) => {
+    const patch = (id: number, body: unknown) => call(page, 'PATCH', `/auth/events/${id}`, { body });
+    const draft = await call(page, 'GET', '/auth/events/30');
+    expect(draft.json.message).toBe('Successfully fetched event 30');
+    expect(keys(draft.json.event, FLYER)).toEqual([...EVENT, 'images'].sort());
+    expect(draft.json.event.status).toBe('draft');
+
+    // Only what's sent changes, and null empties.
+    const changed = await patch(30, { event: { title: 'Moved', location: null } });
+    expect(changed.json.message).toBe('Successfully updated event 30');
+    expect(changed.json.event).toEqual({ ...draft.json.event, title: 'Moved', location: null, updatedAt: expect.any(String) });
+
+    const invalid = (field: string, message: string) => ({ status: 400, json: { error: 'Validation failed', errors: [{ field, message }] } });
+    expect(await patch(30, { status: 'posted' })).toEqual(invalid('event.location', 'is required, except for a draft'));
+    expect(await patch(30, { status: 'cancelled', event: { location: 'Here' } })).toEqual(invalid('status', "can't change from draft to cancelled"));
+    expect(await patch(30, { event: { endDate: '2020-01-01T00:00:00Z' } })).toEqual(invalid('event.endDate', 'must be after startDate'));
+    expect((await patch(30, { status: 'posted', event: { location: 'Here' } })).json.event.status).toBe('posted');
+    expect(await patch(30, { status: 'draft' })).toEqual(invalid('status', "can't change from posted to draft"));
+    expect((await patch(30, { status: 'cancelled' })).json.event.status).toBe('cancelled');
+    expect(await patch(30, { status: 'archived' })).toEqual(invalid('status', 'must be draft, posted or cancelled'));
+
+    expect(await patch(999, {})).toEqual({ status: 404, json: { error: 'No events found with eventId 999' } });
+    expect(await patch(14, {})).toEqual({ status: 403, json: { error: "Only the e-board and owners of the event's clubs can do this" } });
+  });
+
   test('signed-in endpoints refuse a request without a token', async ({ page }) => {
     for (const [method, path] of [
       ['GET', '/me/clubs'], ['GET', '/me/events'], ['POST', '/clubs'], ['POST', '/clubs/1/members/me'], ['DELETE', '/clubs/1/members/me'],
-      ['POST', '/clubs/1/events'], ['GET', '/clubs/1/events/drafts'],
+      ['GET', '/auth/events/30'], ['PATCH', '/auth/events/30'], ['POST', '/clubs/1/events'], ['GET', '/clubs/1/events/drafts'],
     ]) expect(await call(page, method, path, { signedIn: false })).toEqual({ status: 401, json: { error: 'Missing or invalid token' } });
     expect(await call(page, 'GET', '/nothing-here')).toEqual({ status: 404, json: { error: "There's nothing at /nothing-here" } });
   });

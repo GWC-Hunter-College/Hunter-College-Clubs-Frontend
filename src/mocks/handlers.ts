@@ -209,6 +209,12 @@ export function createHandlers({ clubs, events }: Awaited<ReturnType<typeof load
     return club;
   };
   const clubsOf = (event: MockEvent) => [event.ownerId, ...event.associateIds];
+  const requireEventManager = (id: number) => {
+    const event = events.find((item) => item.id === id);
+    if (!event) throw new Refusal(404, `No events found with eventId ${id}`);
+    if (!clubsOf(event).some(manages)) throw new Refusal(403, "Only the e-board and owners of the event's clubs can do this");
+    return event;
+  };
 
   return [
     // Pretend failures, for checking how a page copes: see "Failures on purpose" in docs/design-mode.md.
@@ -317,6 +323,26 @@ export function createHandlers({ clubs, events }: Awaited<ReturnType<typeof load
       const id = nextEventId++;
       events.push({ ...event, id, title: title!, authorId: STUDENT_ID, ownerId: club.id, associateIds: [], createdAt: now, updatedAt: now, flyer: null, photos: [] });
       return { message: 'Successfully inserted event into database', eventId: id };
+    })),
+
+    http.get(`${BASE}/auth/events/:eventId`, signedIn((info) => {
+      const event = requireEventManager(readId(info, 'eventId'));
+      return { message: `Successfully fetched event ${event.id}`, event: eventDetail(event) };
+    })),
+    http.patch(`${BASE}/auth/events/:eventId`, signedIn(async (info) => {
+      const event = requireEventManager(readId(info, 'eventId'));
+      const body = await readBody(info);
+      const problems = new Problems();
+      const { title, ...after } = applyEventBody(body, event, problems);
+      problems.check(['draft', 'posted', 'cancelled'].includes(after.status), 'status', 'must be draft, posted or cancelled');
+      problems.throwIfAny();
+      const canFollow: Record<EventStatus, EventStatus[]> = { draft: [], posted: ['draft', 'cancelled'], cancelled: ['posted'] };
+      if (after.status !== event.status) {
+        problems.check(canFollow[after.status].includes(event.status), 'status', `can't change from ${event.status} to ${after.status}`);
+        problems.throwIfAny();
+      }
+      Object.assign(event, after, { title, updatedAt: apiTime(new Date()) });
+      return { message: `Successfully updated event ${event.id}`, event: eventDetail(event) };
     })),
 
     // The backend's answer for a path it doesn't have. The log makes a missing mock easy to spot.

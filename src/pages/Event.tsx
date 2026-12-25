@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconCalendarPlus, IconShare3 } from "@tabler/icons-react";
@@ -15,7 +15,10 @@ import ManagerBar from "../components/Event/ManagerBar";
 import SharePopover from "../components/Event/SharePopover";
 import { useMobileDetailHeader, useHideMobileTabBar, useNavOverride } from "../components/shell/useShell";
 import useEvent from "../hooks/useEvent";
-import useMembership from "../hooks/useMembership";
+import useMyClubs from "../hooks/useMyClubs";
+import useApi from "../hooks/useApi";
+import { actionError } from "../api/messages";
+import ConfirmModal from "../components/ui/ConfirmModal";
 import { isUpcoming } from "../types/events";
 import { downloadIcs } from "../lib/ics";
 import { canNativeShare, copyToClipboard, nativeShare } from "../lib/share";
@@ -37,9 +40,16 @@ export default function Event() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
 
   const { event, error, notFound, reload } = useEvent(eventId);
-  const { role } = useMembership(event?.owner ? String(event.owner.id) : undefined);
+  const { clubs } = useMyClubs();
+  const api = useApi();
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const canManage = role === "eboard" || role === "owner";
+  // The API lets the e-board and owners of any club behind the event manage it, co-hosts included.
+  const hostIds = event ? [event.owner, ...event.associates].map((host) => host?.id) : [];
+  const managing = hostIds.map((id) => clubs.find((club) => club.id === id && (club.role === "eboard" || club.role === "owner"))).find(Boolean);
+  const canManage = managing !== undefined;
   const upcoming = event ? isUpcoming(event) && event.status !== "cancelled" : false;
   const isPast = event ? !isUpcoming(event) : false;
   const isCancelled = event?.status === "cancelled";
@@ -90,6 +100,20 @@ export default function Event() {
       </AppShell>
     );
   }
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await api.updateEvent(event.id, { status: "cancelled" });
+      await reload();
+    } catch (e) {
+      setCancelError(actionError(e, "cancel this event"));
+    } finally {
+      setCancelling(false);
+      setCancelOpen(false); // the error, if any, is on the page behind it
+    }
+  };
 
   // Desktop renders full action buttons inline. Mobile relies on the fixed action bar for
   // RSVP/calendar/share instead (see below); the only inline mobile action is "view photos",
@@ -148,7 +172,21 @@ export default function Event() {
   const body = (
     <div className={classes.page}>
       {isDesktop && <Breadcrumb segments={breadcrumb.segments} to={breadcrumb.to} />}
-      {canManage && event.owner && <ManagerBar clubName={hostName} isOwner={role === "owner"} upcoming={upcoming} mobile={!isDesktop} />}
+      {managing && (
+        <ManagerBar
+          eventId={event.id}
+          clubName={managing.name}
+          isOwner={managing.role === "owner"}
+          upcoming={upcoming}
+          onCancelRequest={() => setCancelOpen(true)}
+          mobile={!isDesktop}
+        />
+      )}
+      {cancelError && (
+        <p role="alert" className="text-caption" style={{ margin: 0, color: "var(--state-danger-soft)" }}>
+          {cancelError}
+        </p>
+      )}
 
       <div className={isDesktop ? classes.columns : undefined} style={isDesktop ? undefined : { display: "flex", flexDirection: "column", gap: 20 }}>
         <div id="event-gallery">
@@ -198,6 +236,16 @@ export default function Event() {
   return (
     <AppShell>
       <PageContainer detail>{body}</PageContainer>
+      <ConfirmModal
+        opened={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        title={`Cancel ${event.title}?`}
+        body="Everyone will see it marked as cancelled. The page stays up, so people who planned to come can find out."
+        confirmLabel="CANCEL EVENT"
+        dismissLabel="KEEP EVENT"
+        onConfirm={handleCancel}
+        confirming={cancelling}
+      />
       {!isDesktop && (
         <div className={classes.mobileActionBar}>
           {isCancelled ? (

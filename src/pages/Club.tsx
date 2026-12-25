@@ -41,7 +41,8 @@ export default function Club() {
   const upcoming = useUpcomingClubEvents(clubId);
   const past = usePastClubEvents(clubId);
   const canManage = role === "eboard" || role === "owner";
-  const { drafts } = useDrafts(club && canManage ? [club.id] : []);
+  const draftsLoad = useDrafts(club && canManage ? [club.id] : []);
+  const { drafts } = draftsLoad;
 
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -186,7 +187,19 @@ export default function Club() {
               tone="surface"
             />
           )}
-          {activeTab === "manage" && canManage && <ManageTab club={club} events={manageRows} onNewEvent={goNewEvent} />}
+          {activeTab === "manage" && canManage && (
+            <ManageTab
+              club={club}
+              events={manageRows}
+              loading={draftsLoad.loading || upcoming.loading}
+              error={draftsLoad.error ?? upcoming.error}
+              onRetry={() => {
+                if (draftsLoad.error) void draftsLoad.reload();
+                if (upcoming.error) void upcoming.reload();
+              }}
+              onNewEvent={goNewEvent}
+            />
+          )}
         </div>
       </PageContainer>
 

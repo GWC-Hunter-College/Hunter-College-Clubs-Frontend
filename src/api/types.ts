@@ -71,6 +71,14 @@ export type NewEventBody = {
   status?: "draft" | "posted";
 };
 
+/** The body of PATCH /auth/events/{eventId}. Fields that are left out stay as they are. */
+export type EventChanges = {
+  event?: Partial<NewEventBody["event"]>;
+  description?: string | null;
+  /** A draft can be posted, a posted event cancelled, and a cancelled one posted again. */
+  status?: EventStatus;
+};
+
 export type NewClubBody = {
   club: { name: string; description?: string | null };
   /** Up to three topic keys, in lowercase. */

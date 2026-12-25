@@ -66,9 +66,13 @@ what to say.
 | `POST /clubs` | ✓ | New club |
 | `GET /clubs/{clubId}/events/drafts` | ✓ e-board and owners | Club's Manage tab, New event |
 | `POST /clubs/{clubId}/events` | ✓ e-board and owners | New event |
+| `GET` and `PATCH /auth/events/{eventId}` | ✓ e-board and owners of any of its clubs | Event form for drafts and edits, and cancelling on Event |
 
 ## Worth knowing
 
+- **Saving an event sends only what changed**, so two managers editing at once don't undo each other.
+- **An event's status only moves forward:** a draft can be posted, a posted event cancelled, and a
+  cancelled one posted again (no screen does that last one yet). Nothing goes back to a draft.
 - **Clubs start unverified.** The public lists leave out unverified clubs and their events. A new
   club still opens by its link and shows in My Clubs.
 - **Lists have no total.** They come in pages of up to 100, and a page that isn't full is the last.

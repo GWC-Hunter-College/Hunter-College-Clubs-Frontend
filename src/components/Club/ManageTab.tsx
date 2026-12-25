@@ -1,7 +1,9 @@
 import classes from "./ManageTab.module.css";
 import EventArt from "../ui/EventArt";
 import Button from "../ui/Button";
-import { SoonPill, StatusPill } from "../ui/Pills";
+import { StatusPill } from "../ui/Pills";
+import { Loading, LoadFailed } from "../ui/LoadState";
+import type { ApiError } from "../../api";
 import { formatShortDate } from "../../lib/datetime";
 import type { Event } from "../../types/events";
 import type { Club } from "../../types/club";
@@ -9,11 +11,14 @@ import type { Club } from "../../types/club";
 type ManageTabProps = {
   club: Club;
   events: Event[];
+  loading: boolean;
+  error: ApiError | null;
+  onRetry: () => void;
   onNewEvent: () => void;
 };
 
-/** Minimal manage view: drafts and upcoming events with a status pill; editing needs a backend endpoint. */
-export default function ManageTab({ club, events, onNewEvent }: ManageTabProps) {
+/** Minimal manage view: drafts and upcoming events, each with its status and a way to edit it. */
+export default function ManageTab({ club, events, loading, error, onRetry, onNewEvent }: ManageTabProps) {
   const rows = [...events].sort((a, b) => +new Date(a.start) - +new Date(b.start));
 
   return (
@@ -23,7 +28,11 @@ export default function ManageTab({ club, events, onNewEvent }: ManageTabProps) 
           + NEW EVENT
         </Button>
       </div>
-      {rows.length === 0 ? (
+      {loading ? (
+        <Loading />
+      ) : error ? (
+        <LoadFailed what="this club’s events" error={error} onRetry={onRetry} />
+      ) : rows.length === 0 ? (
         <p className={`${classes.empty} text-body-m`}>No drafts or upcoming events yet.</p>
       ) : (
         rows.map((event) => (
@@ -35,10 +44,9 @@ export default function ManageTab({ club, events, onNewEvent }: ManageTabProps) 
             </div>
             <StatusPill status={event.status === "cancelled" ? "cancelled" : event.status === "draft" ? "draft" : "posted"} />
             <span className={classes.editButton}>
-              <Button variant="outline" size="s" disabled>
+              <Button variant="outline" size="s" to={`/event/${event.id}/edit`}>
                 EDIT
               </Button>
-              <SoonPill />
             </span>
           </div>
         ))

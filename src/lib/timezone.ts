@@ -25,6 +25,14 @@ function offsetMinutesAt(utcMs: number, timeZone: string) {
 export function wallTimeToUtcIso(date: string, time: string, timeZone = DEFAULT_TZ) {
   const naiveUtcMs = Date.parse(`${date}T${time}:00Z`);
   if (Number.isNaN(naiveUtcMs)) return null;
-  const offset = offsetMinutesAt(naiveUtcMs, timeZone);
-  return new Date(naiveUtcMs - offset * 60_000).toISOString();
+  // The first pass can land on the wrong side of a daylight saving change, and the second corrects it.
+  const firstPass = naiveUtcMs - offsetMinutesAt(naiveUtcMs, timeZone) * 60_000;
+  return new Date(naiveUtcMs - offsetMinutesAt(firstPass, timeZone) * 60_000).toISOString();
+}
+
+/** The other way around: a moment as the "YYYY-MM-DD" and "HH:mm" that a clock in `timeZone` shows. */
+export function utcIsoToWallTime(iso: string, timeZone = DEFAULT_TZ) {
+  const ms = Date.parse(iso);
+  const [date, time] = new Date(ms + offsetMinutesAt(ms, timeZone) * 60_000).toISOString().split("T");
+  return { date, time: time.slice(0, 5) };
 }

@@ -16,6 +16,7 @@ const PAGES = [
   ['create', '/create', 'START SOMETHING'],
   ['event-create', '/event/create', 'WHO’S HOSTING?'],
   ['event-form', '/club/1/event/new', 'NEW EVENT'],
+  ['event-edit', '/event/13/edit', 'EDIT EVENT'],
   ['club-form', '/club/create', 'NEW CLUB'],
 ] as const;
 

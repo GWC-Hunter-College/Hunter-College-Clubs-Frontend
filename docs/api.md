@@ -54,8 +54,8 @@ Either way the page gets an `ApiError`:
 | --- | --- | --- |
 | `GET /events` | | Home, Events |
 | `GET /events/{eventId}` | | Event |
-| `GET /clubs` | | Clubs, Home, Events |
-| `GET /clubs/{clubId}` | | Club, Event, New event |
+| `GET /clubs` | | Clubs |
+| `GET /clubs/{clubId}` | | Club, New event |
 | `GET /clubs/{clubId}/events` | | Club |
 | `GET /me/clubs` | ✓ | My Clubs, and wherever the visitor's role matters |
 | `GET /me/events` | ✓ | My Clubs |

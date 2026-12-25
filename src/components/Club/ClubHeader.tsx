@@ -12,8 +12,9 @@ type ClubHeaderProps = {
   role: Role | null;
   signedIn: boolean;
   canManage: boolean;
-  upcomingCount: number;
-  pastCount: number;
+  /** Text when the exact number isn't known, such as "50+". */
+  upcomingCount: number | string;
+  pastCount: number | string;
   mobile?: boolean;
   onJoin: () => void;
   onShare: () => void;
@@ -146,7 +147,7 @@ export default function ClubHeader({
   );
 }
 
-function Stat({ number, label }: { number: number; label: string }) {
+function Stat({ number, label }: { number: number | string; label: string }) {
   return (
     <div className={classes.stat}>
       <span className={`${classes.statNumber} text-heading-m`}>{number}</span>

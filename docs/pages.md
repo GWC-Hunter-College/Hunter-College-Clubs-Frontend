@@ -4,15 +4,18 @@ This doc describes each route-level page: purpose, data flow, and the API endpoi
 Routes are declared in `src/App.tsx`. The app shell (top nav/footer on desktop, top bar/tab bar
 on mobile) wraps every page below via `src/components/shell/AppShell.tsx`.
 
+Every page shows "Loading…" while its data is on the way, a message with TRY AGAIN when it fails,
+and its own text when there's nothing to show (`src/components/ui/LoadState.tsx`).
+
 ## `/` Home
 File: `src/pages/Home.tsx`
 
 Purpose:
 - Hero with a static strip of the next few upcoming events' flyers
-- Grid of upcoming events ("Happening at Hunter CS"), sorted by start date
+- Grid of upcoming events, sorted by start date
 
 Data:
-- `GET /events` (unauthenticated), filtered client-side to non-draft, non-cancelled, upcoming
+- `GET /events?when=upcoming` (unauthenticated). Cancelled events are left out here
 
 Key components: `src/components/Home/Hero.tsx`, `src/components/ui/EventTile.tsx`
 
@@ -23,8 +26,7 @@ Purpose:
 - Searchable agenda of every upcoming event, grouped by month and day
 
 Data:
-- `GET /events` (unauthenticated)
-- `GET /clubs?verified=true` (unauthenticated), to resolve each event's host club name/logo
+- `GET /events?when=upcoming` (unauthenticated)
 
 Key components: `src/components/ui/EventRow.tsx`, `src/components/ui/Agenda.tsx`
 
@@ -35,7 +37,7 @@ Purpose:
 - Browse verified clubs, search by name or topic
 
 Data:
-- `GET /clubs?verified=true` (unauthenticated)
+- `GET /clubs` (unauthenticated), which lists only verified clubs
 
 Key components: `src/components/ui/ClubCard.tsx`
 
@@ -49,8 +51,10 @@ Purpose:
 
 Data:
 - `GET /clubs/:clubId` (unauthenticated)
-- `GET /clubs/:clubId/events` (unauthenticated; includes drafts — the page filters those out of
-  its public tabs itself and shows them only in Manage)
+- `GET /clubs/:clubId/events?when=upcoming` (unauthenticated)
+- `GET /clubs/:clubId/events?when=past` (unauthenticated), 50 at a time. The API gives no total, so
+  the count reads "50+" until the last page is loaded
+- `GET /clubs/:clubId/events/drafts` (authenticated), only for the club's e-board and owners
 - `GET /me/clubs` (authenticated), to derive the viewer's role
 - `POST` / `DELETE /clubs/:clubId/members/me` (authenticated), join/leave
 
@@ -68,7 +72,6 @@ Purpose:
 
 Data:
 - `GET /events/:eventId` (unauthenticated)
-- `GET /clubs/:clubId` (unauthenticated), for the host club's name/logo
 - `GET /me/clubs` (authenticated), to show the manager bar when applicable
 
 Key components: `src/components/Event/Gallery.tsx`, `WhenWhereCard.tsx`, `ManagerBar.tsx`,
@@ -107,7 +110,7 @@ Purpose:
 
 Data:
 - `GET /me/clubs` (authenticated)
-- `GET /clubs/:clubId/events` (unauthenticated) per managed club, filtered to drafts
+- `GET /clubs/:clubId/events/drafts` (authenticated) per managed club
 
 ## `/club/:clubId/event/new` New event form
 File: `src/pages/EventForm.tsx`
@@ -121,7 +124,7 @@ Purpose:
 Data:
 - `GET /clubs/:clubId` (unauthenticated)
 - `GET /me/clubs` (authenticated), to check the viewer manages this club
-- `GET /clubs/:clubId/events` (unauthenticated), to load a draft when `?draft=` is present
+- `GET /clubs/:clubId/events/drafts` (authenticated), to load a draft when `?draft=` is present
 - `POST /clubs/:clubId/events` (authenticated) — Save Draft or Post Event
 
 ## `/club/create` New club

@@ -9,40 +9,25 @@ import { AgendaDay, MobileDayGroup, MonthHeader } from "../components/ui/Agenda"
 import ClubLogo from "../components/ui/ClubLogo";
 import { StatusPill } from "../components/ui/Pills";
 import Button from "../components/ui/Button";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import useEvents from "../hooks/useEvents";
-import useClubs from "../hooks/useClubs";
-import useClubsById from "../hooks/useClubsById";
-import { isUpcoming } from "../types/events";
 import type { Event } from "../types/events";
-import type { Club } from "../types/club";
 import { formatDayLabel, formatMonthHeader, formatTimeRange } from "../lib/datetime";
 import { downloadIcs } from "../lib/ics";
 import classes from "./Events.module.css";
 
 export default function Events() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
-  const { events } = useEvents();
-  const { clubs } = useClubs();
-  const clubsById = useClubsById(clubs);
+  const { events: upcoming, loading, error, reload } = useEvents();
   const [query, setQuery] = useState("");
-
-  const upcoming = useMemo(
-    () => events.filter((event) => isUpcoming(event)).sort((a, b) => +new Date(a.start) - +new Date(b.start)),
-    [events],
-  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return upcoming;
-    return upcoming.filter((event) => {
-      const club = event.owner ? clubsById.get(event.owner.id) : undefined;
-      return (
-        event.title.toLowerCase().includes(q) ||
-        event.location.toLowerCase().includes(q) ||
-        (club?.name.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [upcoming, query, clubsById]);
+    return upcoming.filter((event) =>
+      [event.title, event.location, event.owner?.name ?? ""].some((text) => text.toLowerCase().includes(q)),
+    );
+  }, [upcoming, query]);
 
   const monthGroups = useMemo(() => {
     const months: Array<{ key: string; label: string; days: Array<{ key: string; iso: string; events: typeof filtered }> }> = [];
@@ -71,7 +56,7 @@ export default function Events() {
           <PageHeader
             eyebrow="EVENTS"
             title="EVERYTHING COMING UP"
-            subtitle={`${upcoming.length} upcoming events from Hunter CS clubs, in date order.`}
+            subtitle={`${loading || error ? "U" : `${upcoming.length} u`}pcoming events from Hunter CS clubs, in date order.`}
           />
           <SearchField
             compact={!isDesktop}
@@ -81,7 +66,11 @@ export default function Events() {
             aria-label="Search events"
           />
 
-          {monthGroups.length === 0 ? (
+          {loading ? (
+            <Loading />
+          ) : error ? (
+            <LoadFailed what="events" error={error} onRetry={reload} />
+          ) : monthGroups.length === 0 ? (
             <div className={classes.empty}>
               {query ? (
                 <p className="text-body-m">No events match &ldquo;{query}&rdquo;.</p>
@@ -103,18 +92,13 @@ export default function Events() {
                     isDesktop ? (
                       <AgendaDay key={day.key} iso={day.iso}>
                         {day.events.map((event) => (
-                          <EventRowItem key={event.id} event={event} club={event.owner ? clubsById.get(event.owner.id) : undefined} />
+                          <EventRowItem key={event.id} event={event} />
                         ))}
                       </AgendaDay>
                     ) : (
                       <MobileDayGroup key={day.key} label={formatDayLabel(day.iso)}>
                         {day.events.map((event) => (
-                          <EventRowItem
-                            key={event.id}
-                            event={event}
-                            club={event.owner ? clubsById.get(event.owner.id) : undefined}
-                            mobile
-                          />
+                          <EventRowItem key={event.id} event={event} mobile />
                         ))}
                       </MobileDayGroup>
                     ),
@@ -129,7 +113,8 @@ export default function Events() {
   );
 }
 
-function EventRowItem({ event, club, mobile }: { event: Event; club?: Club; mobile?: boolean }) {
+function EventRowItem({ event, mobile }: { event: Event; mobile?: boolean }) {
+  const club = event.owner;
   const cancelled = event.status === "cancelled";
   return (
     <EventRow

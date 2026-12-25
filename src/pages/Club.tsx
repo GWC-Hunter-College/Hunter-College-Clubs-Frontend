@@ -6,6 +6,7 @@ import PageContainer from "../components/ui/PageContainer";
 import Breadcrumb from "../components/ui/Breadcrumb";
 import Button from "../components/ui/Button";
 import ComingSoonPanel from "../components/ui/ComingSoonPanel";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import ClubHeader from "../components/Club/ClubHeader";
 import Tabs, { type ClubTab } from "../components/Club/Tabs";
@@ -15,11 +16,10 @@ import ManageTab from "../components/Club/ManageTab";
 import { useMobileDetailHeader, useNavOverride } from "../components/shell/useShell";
 import useClub from "../hooks/useClub";
 import useMembership from "../hooks/useMembership";
-import useClubEvents from "../hooks/useClubEvents";
+import { usePastClubEvents, useUpcomingClubEvents } from "../hooks/useClubEvents";
 import useDrafts from "../hooks/useDrafts";
 import useApi from "../hooks/useApi";
 import { useAuthInfo } from "../types/auth";
-import { isUpcoming } from "../types/events";
 import { copyToClipboard, nativeShare, canNativeShare } from "../lib/share";
 import { IconBell } from "@tabler/icons-react";
 import classes from "./Club.module.css";
@@ -33,9 +33,10 @@ export default function Club() {
   const auth = useAuthInfo();
   const api = useApi();
 
-  const { club, loading, notFound } = useClub(clubId);
+  const { club, error: clubError, notFound, reload: reloadClub } = useClub(clubId);
   const { role, reload: refreshMembership } = useMembership(clubId);
-  const { events } = useClubEvents(clubId);
+  const upcoming = useUpcomingClubEvents(clubId);
+  const past = usePastClubEvents(clubId);
   const canManage = role === "eboard" || role === "owner";
   const { drafts } = useDrafts(club && canManage ? [club.id] : []);
 
@@ -63,15 +64,9 @@ export default function Club() {
 
   useMobileDetailHeader(club?.name ?? "Club", origin === "my-clubs" ? "/my-clubs" : "/clubs", club ? handleShare : undefined);
 
-  const { upcoming, past } = useMemo(() => {
-    const up = events.filter((e) => isUpcoming(e)).sort((a, b) => +new Date(a.start) - +new Date(b.start));
-    const prev = events.filter((e) => !isUpcoming(e)).sort((a, b) => +new Date(b.start) - +new Date(a.start));
-    return { upcoming: up, past: prev };
-  }, [events]);
-
   const manageRows = useMemo(
-    () => [...drafts, ...upcoming.filter((e) => e.status !== "cancelled")],
-    [drafts, upcoming],
+    () => [...drafts, ...upcoming.events.filter((e) => e.status !== "cancelled")],
+    [drafts, upcoming.events],
   );
 
   const setTab = (tab: ClubTab) => {
@@ -127,13 +122,17 @@ export default function Club() {
     );
   }
 
-  if (loading || !club) {
+  if (!club) {
     return (
       <AppShell>
-        <PageContainer detail />
+        <PageContainer detail>
+          {clubError ? <LoadFailed what="this club" error={clubError} onRetry={reloadClub} /> : <Loading />}
+        </PageContainer>
       </AppShell>
     );
   }
+
+  const countOf = (list: { events: unknown[]; loading: boolean; error: unknown }) => (list.loading || list.error ? "–" : list.events.length);
 
   return (
     <AppShell>
@@ -146,8 +145,8 @@ export default function Club() {
             role={role}
             signedIn={auth.signedIn}
             canManage={canManage}
-            upcomingCount={upcoming.length}
-            pastCount={past.length}
+            upcomingCount={countOf(upcoming)}
+            pastCount={`${countOf(past)}${past.hasMore ? "+" : ""}`}
             mobile={!isDesktop}
             onJoin={handleJoin}
             onShare={handleShare}

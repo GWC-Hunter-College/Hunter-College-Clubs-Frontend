@@ -9,21 +9,25 @@ import Button from "../ui/Button";
 import ComingSoonPanel from "../ui/ComingSoonPanel";
 import { downloadIcs } from "../../lib/ics";
 import { formatRowWhen, formatTileWhen, semesterKey, semesterLabel, semesterOf } from "../../lib/datetime";
+import { Loading, LoadFailed } from "../ui/LoadState";
+import type { ApiError } from "../../api";
+import type { PastEvents } from "../../hooks/useClubEvents";
 import type { Event } from "../../types/events";
 import type { Club } from "../../types/club";
 
 type EventsTabProps = {
   club: Club;
-  upcoming: Event[];
-  past: Event[];
+  upcoming: { events: Event[]; loading: boolean; error: ApiError | null; reload: () => void };
+  past: PastEvents;
   mobile?: boolean;
   canManage: boolean;
   onNewEvent: () => void;
 };
 
-export default function EventsTab({ club, upcoming, past, mobile, canManage, onNewEvent }: EventsTabProps) {
+export default function EventsTab({ club, upcoming: upcomingLoad, past: pastLoad, mobile, canManage, onNewEvent }: EventsTabProps) {
   const [expanded, setExpanded] = useState(false);
-  const [visibleGroups, setVisibleGroups] = useState(3);
+  const upcoming = upcomingLoad.events;
+  const past = pastLoad.events;
 
   const semesterGroups = useMemo(() => {
     const groups: Array<{ key: string; label: string; events: Event[] }> = [];
@@ -42,13 +46,18 @@ export default function EventsTab({ club, upcoming, past, mobile, canManage, onN
     return groups;
   }, [past]);
 
-  const oldestYear = past.length > 0 ? new Date(past[past.length - 1].start).getFullYear() : undefined;
+  const oldest = past[past.length - 1];
+  const pastCount = `${past.length}${pastLoad.hasMore ? "+" : ""}`;
   const artSize = mobile ? 76 : 112;
 
   return (
     <div className={classes.section}>
-      <SectionHeader title="Upcoming" countPill={<CountPill>{upcoming.length}</CountPill>} />
-      {upcoming.length === 0 ? (
+      <SectionHeader title="Upcoming" countPill={upcomingLoad.loading || upcomingLoad.error ? undefined : <CountPill>{upcoming.length}</CountPill>} />
+      {upcomingLoad.loading ? (
+        <Loading />
+      ) : upcomingLoad.error ? (
+        <LoadFailed what="upcoming events" error={upcomingLoad.error} onRetry={upcomingLoad.reload} />
+      ) : upcoming.length === 0 ? (
         <ComingSoonPanel
           icon={<IconCalendarEvent size={30} />}
           title="No upcoming events"
@@ -95,6 +104,8 @@ export default function EventsTab({ club, upcoming, past, mobile, canManage, onN
         </div>
       )}
 
+      {pastLoad.error && <LoadFailed what="past events" error={pastLoad.error} onRetry={pastLoad.reload} />}
+
       {past.length > 0 && (
         <div className={classes.toggleWrap}>
           <Button variant="outline" size="m" onClick={() => setExpanded((v) => !v)} rightIcon={<IconChevronDown size={16} />}>
@@ -102,16 +113,18 @@ export default function EventsTab({ club, upcoming, past, mobile, canManage, onN
           </Button>
           {!expanded && (
             <span className={`${classes.toggleCaption} text-caption`}>
-              {past.length} past events &middot; since {oldestYear}
+              {pastCount} past events
+              {/* The oldest event isn't known until every page is loaded. */}
+              {!pastLoad.hasMore && <> &middot; since {semesterOf(oldest.start, oldest.timezone).year}</>}
             </span>
           )}
         </div>
       )}
 
-      {expanded && (
+      {expanded && past.length > 0 && (
         <div className={classes.pastHeader}>
-          <SectionHeader title="Past events" countPill={<CountPill>{past.length}</CountPill>} />
-          {semesterGroups.slice(0, visibleGroups).map((group) => (
+          <SectionHeader title="Past events" countPill={<CountPill>{pastCount}</CountPill>} />
+          {semesterGroups.map((group) => (
             <div key={group.key} className={classes.semesterGroup}>
               <SemesterHeader label={group.label} />
               {group.events.map((event) => (
@@ -141,10 +154,12 @@ export default function EventsTab({ club, upcoming, past, mobile, canManage, onN
               ))}
             </div>
           ))}
+          {pastLoad.moreFailed && <p className={`${classes.loadMoreError} text-caption`}>We couldn&rsquo;t load more events right now. Please try again.</p>}
           <div className={classes.loadMoreRow}>
-            {visibleGroups < semesterGroups.length && (
-              <Button variant="outline" size="m" onClick={() => setVisibleGroups((v) => v + 3)}>
-                LOAD {semesterGroups[visibleGroups]?.label.split(" · ")[0]} AND EARLIER &darr;
+            {pastLoad.hasMore && (
+              <Button variant="outline" size="m" disabled={pastLoad.loadingMore} onClick={pastLoad.loadMore}>
+                {/* The next page carries on from the oldest semester shown. */}
+                {pastLoad.loadingMore ? "LOADING…" : <>LOAD {semesterGroups[semesterGroups.length - 1].label.split(" · ")[0]} AND EARLIER &darr;</>}
               </Button>
             )}
             <Button variant="ghost" size="s" onClick={() => setExpanded(false)}>

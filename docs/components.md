@@ -35,6 +35,8 @@ Folder: `src/components/ui/`
   tint-gradient cover (with the title overlaid) for an event with no flyer.
 - **Inputs** (`Inputs.tsx`) — `SearchField`, `Field`, `TextareaField`, `Dropzone`,
   `LockedOptionRow` (expands to a "not available yet" notice).
+- **Loading** / **LoadFailed** (`LoadState.tsx`) — what stands in for data that's on its way or
+  didn't load.
 - **Breadcrumb** / **PageHeader** / **SectionHeader** — desktop breadcrumb, section-page header
   (eyebrow/title/subtitle), and in-page section headers.
 - **EventTile** / **EventRow** / **PastEventRow** / **Agenda** (`MonthHeader`, `SemesterHeader`,
@@ -60,9 +62,9 @@ Folder: `src/hooks/`
 
 - `useApi` — every backend call, as the current visitor (see [api.md](api.md))
 - `useLoad` — runs one read and gives `data`, `error`, `loading` and `reload`
-- One per resource, built on those two: `useClub`, `useClubs`, `useClubEvents`, `useEvent`,
+- One per resource, built on those two: `useClub`, `useClubs`, `useUpcomingClubEvents`, `useEvent`,
   `useEvents`, `useMembership`, `useMyClubs`, `useMyEvents`, `useDrafts`
-- `useClubsById` — a lookup of clubs by id
+- `usePastClubEvents` — a club's past events, a page at a time
 
 ## Framework-free helpers
 Folder: `src/lib/` — `datetime.ts` (all the date/time formats the designs use), `ics.ts` (.ics

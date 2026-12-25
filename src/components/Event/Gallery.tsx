@@ -7,17 +7,21 @@ import EventArt from "../ui/EventArt";
 type GalleryProps = {
   photos: string[];
   title: string;
+  /** Describes the first photo when it's the flyer. */
+  flyerAlt?: string;
   clubId: number;
   canManage?: boolean;
   mobile?: boolean;
 };
 
-export default function Gallery({ photos, title, clubId, canManage, mobile }: GalleryProps) {
+export default function Gallery({ photos, flyerAlt, title, clubId, canManage, mobile }: GalleryProps) {
   const [index, setIndex] = useState(0);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const hasPhotos = photos.length > 0;
   const count = hasPhotos ? photos.length : 1;
+
+  const altOf = (i: number) => (i === 0 ? (flyerAlt ?? title) : `${title} photo ${i + 1}`);
 
   const goTo = (i: number) => setIndex(((i % count) + count) % count);
 
@@ -33,7 +37,7 @@ export default function Gallery({ photos, title, clubId, canManage, mobile }: Ga
         <div className={classes.carousel}>
           <div className={classes.scroller} ref={scrollerRef} onScroll={onScroll}>
             {hasPhotos ? (
-              photos.map((src, i) => <img key={i} src={src} alt={i === 0 ? title : `${title} photo ${i + 1}`} />)
+              photos.map((src, i) => <img key={i} src={src} alt={altOf(i)} />)
             ) : (
               <EventArt alt={title} size="100%" radius={20} clubId={clubId} title={title} />
             )}
@@ -57,7 +61,7 @@ export default function Gallery({ photos, title, clubId, canManage, mobile }: Ga
     <div className={classes.gallery}>
       <div className={classes.main}>
         {hasPhotos ? (
-          <img src={photos[index]} alt={index === 0 ? title : `${title} photo ${index + 1}`} style={{ objectFit: "cover" }} />
+          <img src={photos[index]} alt={altOf(index)} style={{ objectFit: "cover" }} />
         ) : (
           <EventArt alt={title} size="100%" radius={0} clubId={clubId} title={title} />
         )}

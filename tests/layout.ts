@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test';
 export const WIDTHS = {
   phone: { width: 390, height: 844 },
   tablet: { width: 820, height: 1180 },
+  laptop: { width: 1024, height: 768 },
   desktop: { width: 1440, height: 1000 },
 } as const;
 

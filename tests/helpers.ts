@@ -1,4 +1,5 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { WIDTHS } from './layout';
 
 export const TOKEN = 'design-only-access-token';
 export const NORMAL_MODE = 'http://127.0.0.1:5175';
@@ -29,3 +30,13 @@ export const call = (page: Page, method: string, path: string, options: { body?:
     });
     return { status: response.status, json: await response.json() };
   }, { method, path, body: options.body, token: options.signedIn === false ? null : TOKEN });
+
+/** Runs a check at every width we support. */
+export async function atEveryWidth(page: Page, check: () => Promise<void>) {
+  for (const size of Object.values(WIDTHS)) {
+    await page.setViewportSize(size);
+    // Only the desktop layout has a footer, so this waits until the page has switched over.
+    await expect(page.locator('footer')).toHaveCount(size.width >= 1024 ? 1 : 0);
+    await check();
+  }
+}

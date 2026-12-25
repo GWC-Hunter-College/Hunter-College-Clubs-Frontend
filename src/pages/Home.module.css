@@ -10,6 +10,12 @@
   gap: 24px;
 }
 
+.empty {
+  text-align: center;
+  padding: 64px 16px;
+  color: var(--text-muted);
+}
+
 .seeAll {
   display: flex;
   justify-content: center;

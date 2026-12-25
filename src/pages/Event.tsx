@@ -8,13 +8,13 @@ import Breadcrumb from "../components/ui/Breadcrumb";
 import Button, { IconButton } from "../components/ui/Button";
 import ClubLogo from "../components/ui/ClubLogo";
 import { StatusPill } from "../components/ui/Pills";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import Gallery from "../components/Event/Gallery";
 import WhenWhereCard from "../components/Event/WhenWhereCard";
 import ManagerBar from "../components/Event/ManagerBar";
 import SharePopover from "../components/Event/SharePopover";
 import { useMobileDetailHeader, useHideMobileTabBar, useNavOverride } from "../components/shell/useShell";
 import useEvent from "../hooks/useEvent";
-import useClub from "../hooks/useClub";
 import useMembership from "../hooks/useMembership";
 import { isUpcoming } from "../types/events";
 import { downloadIcs } from "../lib/ics";
@@ -36,8 +36,7 @@ export default function Event() {
   const location = useLocation() as { state?: EventOrigin };
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
 
-  const { event, loading, notFound } = useEvent(eventId);
-  const { club } = useClub(event?.owner ? String(event.owner.id) : undefined);
+  const { event, error, notFound, reload } = useEvent(eventId);
   const { role } = useMembership(event?.owner ? String(event.owner.id) : undefined);
 
   const canManage = role === "eboard" || role === "owner";
@@ -67,7 +66,7 @@ export default function Event() {
     return { segments: ["EVENTS", event?.title.toUpperCase() ?? ""], to: "/events" };
   }, [location.state, event?.title]);
 
-  const photos = event ? [...(event.flyer ? [event.flyer] : []), ...(event.images ?? [])] : [];
+  const photos = event ? [...(event.flyer ? [event.flyer] : []), ...event.images] : [];
 
   if (notFound) {
     return (
@@ -84,10 +83,10 @@ export default function Event() {
     );
   }
 
-  if (loading || !event) {
+  if (!event) {
     return (
       <AppShell>
-        <PageContainer detail />
+        <PageContainer detail>{error ? <LoadFailed what="this event" error={error} onRetry={reload} /> : <Loading />}</PageContainer>
       </AppShell>
     );
   }
@@ -113,13 +112,13 @@ export default function Event() {
     </div>
   ) : (
     <div className={classes.actions}>
-      {(event.images?.length ?? 0) > 0 && (
+      {event.images.length > 0 && (
         <Button
           variant="primary"
           size="l"
           onClick={() => document.getElementById("event-gallery")?.scrollIntoView({ behavior: "smooth" })}
         >
-          VIEW ALL {event.images!.length} PHOTOS
+          VIEW ALL {event.images.length} PHOTOS
         </Button>
       )}
       <SharePopover event={event}>
@@ -131,7 +130,7 @@ export default function Event() {
   );
 
   const mobileViewPhotosAction =
-    !isCancelled && isPast && (event.images?.length ?? 0) > 0 ? (
+    !isCancelled && isPast && event.images.length > 0 ? (
       <div className={classes.actions}>
         <Button
           variant="primary"
@@ -139,12 +138,12 @@ export default function Event() {
           fullWidth
           onClick={() => document.getElementById("event-gallery")?.scrollIntoView({ behavior: "smooth" })}
         >
-          VIEW ALL {event.images!.length} PHOTOS
+          VIEW ALL {event.images.length} PHOTOS
         </Button>
       </div>
     ) : null;
 
-  const hostName = club?.name ?? "Hunter CS";
+  const hostName = event.owner?.name ?? "Hunter CS";
 
   const body = (
     <div className={classes.page}>
@@ -153,12 +152,12 @@ export default function Event() {
 
       <div className={isDesktop ? classes.columns : undefined} style={isDesktop ? undefined : { display: "flex", flexDirection: "column", gap: 20 }}>
         <div id="event-gallery">
-          <Gallery photos={photos} title={event.title} clubId={event.owner?.id ?? 0} canManage={canManage} mobile={!isDesktop} />
+          <Gallery photos={photos} flyerAlt={event.flyer ? event.altText : undefined} title={event.title} clubId={event.owner?.id ?? 0} canManage={canManage} mobile={!isDesktop} />
         </div>
 
         <div className={classes.details}>
           <div className={classes.host}>
-            <ClubLogo clubId={event.owner?.id ?? 0} name={hostName} logo={club?.logo} size={isDesktop ? 48 : 44} />
+            <ClubLogo clubId={event.owner?.id ?? 0} name={hostName} logo={event.owner?.logo} size={isDesktop ? 48 : 44} />
             <div className={classes.hostText}>
               <p className={`${classes.hostEyebrow} text-meta-mono-caps`}>HOSTED BY</p>
               <a href={`/club/${event.owner?.id ?? ""}`} className={`${classes.hostName} text-body-m-strong`}>
@@ -173,7 +172,7 @@ export default function Event() {
                 <StatusPill status="cancelled" />
               ) : (
                 <StatusPill status="past">
-                  PAST EVENT{(event.images?.length ?? 0) > 0 ? ` · ${event.images!.length} PHOTOS` : ""}
+                  PAST EVENT{event.images.length > 0 ? ` · ${event.images.length} PHOTOS` : ""}
                 </StatusPill>
               )}
             </div>

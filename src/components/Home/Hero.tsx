@@ -2,11 +2,9 @@ import { Link } from "react-router-dom";
 import classes from "./Hero.module.css";
 import EventArt from "../ui/EventArt";
 import type { Event } from "../../types/events";
-import type { Club } from "../../types/club";
 
 type HeroProps = {
   events: Event[];
-  clubsById: Map<number, Club>;
   mobile?: boolean;
 };
 
@@ -23,7 +21,7 @@ const MOBILE_TILES = [
 ];
 
 /** Home hero: brand spine, pitch text, and a static strip of the next few upcoming events' flyers. */
-export default function Hero({ events, clubsById, mobile }: HeroProps) {
+export default function Hero({ events, mobile }: HeroProps) {
   const tiles = events.slice(0, 3);
   const positions = mobile ? MOBILE_TILES : DESKTOP_TILES;
 
@@ -51,7 +49,6 @@ export default function Hero({ events, clubsById, mobile }: HeroProps) {
         <div className={classes.mobileStrip}>
           {tiles.map((event, i) => {
             const pos = positions[i];
-            const club = event.owner ? clubsById.get(event.owner.id) : undefined;
             return (
               <Link
                 key={event.id}
@@ -59,7 +56,7 @@ export default function Hero({ events, clubsById, mobile }: HeroProps) {
                 className={classes.stripTile}
                 style={{ width: pos.width, height: pos.height, left: pos.left, top: pos.top }}
               >
-                <EventArt src={event.flyer} alt={event.altText ?? event.title} size="100%" radius={0} clubId={club?.id ?? 0} title={event.title} />
+                <EventArt src={event.flyer} alt={event.altText ?? event.title} size="100%" radius={0} clubId={event.owner?.id ?? 0} title={event.title} />
               </Link>
             );
           })}
@@ -88,7 +85,6 @@ export default function Hero({ events, clubsById, mobile }: HeroProps) {
       <div className={classes.strip}>
         {tiles.map((event, i) => {
           const pos = positions[i];
-          const club = event.owner ? clubsById.get(event.owner.id) : undefined;
           return (
             <Link
               key={event.id}
@@ -96,7 +92,7 @@ export default function Hero({ events, clubsById, mobile }: HeroProps) {
               className={classes.stripTile}
               style={{ width: pos.width, height: pos.height, left: pos.left, top: pos.top }}
             >
-              <EventArt src={event.flyer} alt={event.altText ?? event.title} size="100%" radius={0} clubId={club?.id ?? 0} title={event.title} />
+              <EventArt src={event.flyer} alt={event.altText ?? event.title} size="100%" radius={0} clubId={event.owner?.id ?? 0} title={event.title} />
             </Link>
           );
         })}

@@ -67,12 +67,13 @@ File: `src/pages/Event.tsx`
 Purpose:
 - Gallery (flyer + extra images), host, status (past/cancelled), when/where, actions
   (RSVP/add-to-calendar/share for upcoming; view-photos/share for past; share-only for
-  cancelled), about, and a manager bar (eboard/owner of the host club) with edit/cancel
-  (both show a "not available yet" notice — no backend endpoint exists for either)
+  cancelled), about, and a manager bar for the e-board and owners of any of its clubs, with edit
+  and cancel (after a confirmation)
 
 Data:
 - `GET /events/:eventId` (unauthenticated)
 - `GET /me/clubs` (authenticated), to show the manager bar when applicable
+- `PATCH /auth/events/:eventId` (authenticated), to cancel
 
 Key components: `src/components/Event/Gallery.tsx`, `WhenWhereCard.tsx`, `ManagerBar.tsx`,
 `SharePopover.tsx`
@@ -112,20 +113,22 @@ Data:
 - `GET /me/clubs` (authenticated)
 - `GET /clubs/:clubId/events/drafts` (authenticated) per managed club
 
-## `/club/:clubId/event/new` New event form
+## `/club/:clubId/event/new` and `/event/:eventId/edit` Event form
 File: `src/pages/EventForm.tsx`
 
 Purpose:
 - Basics, when/where, flyer (dropzone), locked options (more photos, co-hosting — both show a
   "not available yet" notice), details, and a live preview that mirrors the posted result
-- `?draft=:eventId` prefills the form from an existing draft
-- Signed out: sign-in gate; signed in but not a manager of this club: access-denied panel
+- `?draft=:eventId` on the first route picks up a draft, and saving or posting updates that draft
+- The second route edits a posted event, with SAVE CHANGES. For a draft it's the same as `?draft=`
+- Even a draft needs a title and a start. Without an end, an event lasts two hours
+- Signed out: sign-in gate; not a manager of the club or event: not-allowed panel
 
 Data:
-- `GET /clubs/:clubId` (unauthenticated)
-- `GET /me/clubs` (authenticated), to check the viewer manages this club
-- `GET /clubs/:clubId/events/drafts` (authenticated), to load a draft when `?draft=` is present
-- `POST /clubs/:clubId/events` (authenticated) — Save Draft or Post Event
+- `GET /clubs/:clubId` (unauthenticated) and `GET /me/clubs` (authenticated), for a new event
+- `GET /auth/events/:eventId` (authenticated), for one that exists
+- `POST /clubs/:clubId/events` (authenticated), to save a new one
+- `PATCH /auth/events/:eventId` (authenticated), to save one that exists
 
 ## `/club/create` New club
 File: `src/pages/ClubForm.tsx`

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconCalendar, IconClock, IconMapPin, IconLink, IconPhotoPlus, IconUsers } from "@tabler/icons-react";
@@ -11,24 +11,20 @@ import ClubLogo from "../components/ui/ClubLogo";
 import EventArt from "../components/ui/EventArt";
 import { Field, TextareaField, Dropzone, LockedOptionRow } from "../components/ui/Inputs";
 import ComingSoonPanel from "../components/ui/ComingSoonPanel";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import Gate from "../components/ui/Gate";
 import { useHideMobileTabBar, useMobileDetailHeader } from "../components/shell/useShell";
 import useClub from "../hooks/useClub";
 import useMembership from "../hooks/useMembership";
 import useApi from "../hooks/useApi";
-import useDrafts from "../hooks/useDrafts";
+import useLoad from "../hooks/useLoad";
+import { toApiError, type EventChanges } from "../api";
+import { actionError } from "../api/messages";
+import type { Event, Host } from "../types/events";
 import { useAuthInfo } from "../types/auth";
 import { formatDayColumn, formatTimeRange } from "../lib/datetime";
-import { wallTimeToUtcIso } from "../lib/timezone";
+import { utcIsoToWallTime, wallTimeToUtcIso } from "../lib/timezone";
 import classes from "./EventForm.module.css";
-
-// Typed times are read as America/New_York wall-clock time (the app's display default, since
-// the form has no timezone field), not the browser's own timezone — otherwise the live preview
-// and the posted event would show different times whenever the browser's local zone isn't ET.
-function combineIso(date: string, time: string) {
-  if (!date || !time) return null;
-  return wallTimeToUtcIso(date, time);
-}
 
 function shortDateBadge(date: string) {
   if (!date) return "";
@@ -37,69 +33,58 @@ function shortDateBadge(date: string) {
   return `${d.toLocaleString("en-US", { month: "short" }).toUpperCase()} ${d.getDate()}`;
 }
 
+/** Which button was pressed: SAVE DRAFT, POST EVENT or SAVE CHANGES. */
+type Action = "draft" | "posted" | "changes";
+
+const TWO_HOURS = 2 * 3_600_000;
+
+/** The form's fields for what the API can find wrong with a request. */
+const API_FIELDS: Record<string, string> = {
+  "event.title": "title",
+  "event.startDate": "startDate",
+  "event.endDate": "endDate",
+  "event.location": "location",
+  "event.rsvpLink": "rsvpLink",
+};
+
+/**
+ * New events (/club/:clubId/event/new), drafts picked up again (the same with ?draft=), and
+ * edits (/event/:eventId/edit). This part decides who gets to see the form.
+ */
 export default function EventForm() {
-  const { clubId } = useParams<{ clubId: string }>();
+  const params = useParams<{ clubId: string; eventId: string }>();
   const [searchParams] = useSearchParams();
-  const draftId = searchParams.get("draft");
-  const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
-  const navigate = useNavigate();
+  const eventId = params.eventId ?? searchParams.get("draft");
   const auth = useAuthInfo();
   const api = useApi();
 
-  const { club } = useClub(clubId);
-  const { role } = useMembership(clubId);
-  const canManage = role === "eboard" || role === "owner";
-  const { drafts } = useDrafts(club && canManage ? [club.id] : []);
+  // An event that exists says who hosts it, and the API checks that the visitor manages it.
+  const loadEvent = useCallback(() => api.getManagedEvent(eventId!), [api, eventId]);
+  const existing = useLoad(auth.signedIn && eventId ? loadEvent : null);
+  const newFor = useClub(eventId ? undefined : params.clubId);
+  const membership = useMembership(params.clubId);
+  const reads = eventId ? [existing] : [newFor, membership];
+  const failed = reads.find((read) => read.error);
 
-  const draft = useMemo(() => drafts.find((e) => String(e.id) === draftId), [drafts, draftId]);
-
-  const [title, setTitle] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [startTime, setStartTime] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [endTime, setEndTime] = useState("");
-  const [location, setLocation] = useState("");
-  const [flyerFile, setFlyerFile] = useState<File | null>(null);
-  const [flyerPreviewUrl, setFlyerPreviewUrl] = useState<string | null>(null);
-  const [altText, setAltText] = useState("");
-  const [description, setDescription] = useState("");
-  const [rsvpLink, setRsvpLink] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitting, setSubmitting] = useState<"draft" | "posted" | null>(null);
-  const [prefilled, setPrefilled] = useState(false);
-
-  useEffect(() => {
-    if (draft && !prefilled) {
-      setTitle(draft.title);
-      const start = new Date(draft.start);
-      const end = new Date(draft.end);
-      const pad = (n: number) => String(n).padStart(2, "0");
-      setStartDate(`${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`);
-      setStartTime(`${pad(start.getHours())}:${pad(start.getMinutes())}`);
-      setEndDate(`${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`);
-      setEndTime(`${pad(end.getHours())}:${pad(end.getMinutes())}`);
-      setLocation(draft.location);
-      setAltText(draft.altText ?? "");
-      setDescription(draft.description ?? "");
-      setRsvpLink(draft.rsvpLink ?? "");
-      setPrefilled(true);
-    }
-  }, [draft, prefilled]);
-
-  useEffect(() => {
-    if (!flyerFile) {
-      setFlyerPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(flyerFile);
-    setFlyerPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [flyerFile]);
-
-  useMobileDetailHeader("New event", "/event/create");
+  const isDraft = existing.data?.status === "draft";
+  const editing = params.eventId !== undefined && !isDraft;
+  useMobileDetailHeader(editing ? "Edit event" : "New event", editing ? `/event/${eventId}` : "/event/create");
   useHideMobileTabBar(true);
 
-  if (!auth.signedIn) {
+  const panel = (title: string, text: string) => (
+    <ComingSoonPanel
+      icon={<IconUsers size={30} />}
+      title={title}
+      text={text}
+      action={
+        <Button to={eventId ? "/events" : "/event/create"} variant="ghost" size="m">
+          {eventId ? <>BROWSE EVENTS &rarr;</> : "CHOOSE A DIFFERENT CLUB"}
+        </Button>
+      }
+    />
+  );
+
+  if (!auth.loading && (!auth.signedIn || reads.some((read) => read.error?.status === 401))) {
     return (
       <AppShell>
         <PageContainer>
@@ -114,80 +99,169 @@ export default function EventForm() {
     );
   }
 
-  if (club && !canManage) {
+  const host = eventId ? existing.data?.owner : newFor.club;
+  const status = failed?.error?.status;
+  const canManage = eventId ? status !== 403 : membership.role === "eboard" || membership.role === "owner";
+  let instead = null;
+  if (status === 400 || status === 404) {
+    instead = eventId
+      ? panel("We couldn’t find that event", "It may have been deleted, or the link may be wrong.")
+      : panel("We couldn’t find that club", "The link may be wrong.");
+  } else if (eventId && status === 403) {
+    instead = panel("You don’t manage this event", "Only the owners and e-board of its clubs can change it.");
+  } else if (failed?.error) {
+    instead = <LoadFailed what={eventId ? "this event" : "this club"} error={failed.error} onRetry={failed.reload} />;
+  } else if (auth.loading || reads.some((read) => read.loading)) {
+    instead = <Loading />;
+  } else if (!canManage) {
+    instead = panel("You don’t manage this club", "Only a club's owner or e-board can post events for it.");
+  }
+
+  if (instead) {
     return (
       <AppShell>
-        <PageContainer detail>
-          <ComingSoonPanel
-            icon={<IconUsers size={30} />}
-            title="You don’t manage this club"
-            text="Only a club's owner or e-board can post events for it."
-            action={
-              <Button to="/event/create" variant="ghost" size="m">
-                CHOOSE A DIFFERENT CLUB
-              </Button>
-            }
-          />
-        </PageContainer>
+        <PageContainer detail>{instead}</PageContainer>
       </AppShell>
     );
   }
+  // The key gives each event a form of its own, instead of one that remembers the last.
+  return <Form key={eventId ?? `new-${params.clubId}`} event={existing.data ?? undefined} club={host ?? undefined} />;
+}
 
-  // Shared by the live preview and submit(), so both agree on the same start/end.
-  function computeIsoRange() {
-    const startIso = combineIso(startDate, startTime) ?? new Date().toISOString();
-    const fallbackEndIso = new Date(new Date(startIso).getTime() + 2 * 3_600_000).toISOString();
-    // A stale end value can outlive an edited start (e.g. resuming a dateless draft and only
-    // changing the start date leaves the old end in place) — fall back rather than show/post an
-    // event that ends before it starts.
-    const combinedEndIso = combineIso(endDate || startDate, endTime);
-    const endIso = combinedEndIso && combinedEndIso > startIso ? combinedEndIso : fallbackEndIso;
-    return { startIso, endIso };
+/** `event` is what's being changed, or undefined for a new one. */
+function Form({ event, club }: { event?: Event; club?: Host }) {
+  const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
+  const navigate = useNavigate();
+  const api = useApi();
+  const editing = event !== undefined && event.status !== "draft";
+
+  // Typed times are the event's own wall-clock times (New York for a new one, since the form has no
+  // time zone field), not the browser's. Otherwise the preview and the posted event could differ.
+  const timezone = event?.timezone;
+  const [saved] = useState(() => ({
+    start: event ? utcIsoToWallTime(event.start, timezone) : { date: "", time: "" },
+    end: event ? utcIsoToWallTime(event.end, timezone) : { date: "", time: "" },
+  }));
+
+  const [title, setTitle] = useState(event?.title ?? "");
+  const [startDate, setStartDate] = useState(saved.start.date);
+  const [startTime, setStartTime] = useState(saved.start.time);
+  const [endDate, setEndDate] = useState(saved.end.date);
+  const [endTime, setEndTime] = useState(saved.end.time);
+  const [location, setLocation] = useState(event?.location ?? "");
+  const [flyerFile, setFlyerFile] = useState<File | null>(null);
+  const [flyerPreviewUrl, setFlyerPreviewUrl] = useState<string | null>(null);
+  const [altText, setAltText] = useState(event?.altText ?? "");
+  const [description, setDescription] = useState(event?.description ?? "");
+  const [rsvpLink, setRsvpLink] = useState(event?.rsvpLink ?? "");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState<Action | null>(null);
+
+  useEffect(() => {
+    if (!flyerFile) {
+      setFlyerPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(flyerFile);
+    setFlyerPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [flyerFile]);
+
+  const changeStartDate = (date: string) => {
+    // An event that ends the day it starts still does after it moves to another day.
+    if (endDate && endDate === startDate) setEndDate(date);
+    setStartDate(date);
+  };
+
+  const startIso = startDate && startTime ? wallTimeToUtcIso(startDate, startTime, timezone) : null;
+  const typedEndIso = endTime && (endDate || startDate) ? wallTimeToUtcIso(endDate || startDate, endTime, timezone) : null;
+  // With no end, an event lasts two hours.
+  const endIso = typedEndIso ?? (startIso && new Date(+new Date(startIso) + TWO_HOURS).toISOString());
+
+  const previewWhen =
+    startIso && endIso
+      ? `${formatDayColumn(startIso, timezone).weekday} · ${formatTimeRange(startIso, endIso, timezone)}`
+      : "WED · 5:00 – 7:00 PM";
+
+  function findErrors(action: Action) {
+    const found: Record<string, string> = {};
+    if (!title.trim()) found.title = "Add a title for this event.";
+    if (!startDate) found.startDate = "Pick a start date.";
+    if (!startTime) found.startTime = "Pick a start time.";
+    if (endDate && !endTime && endDate !== startDate) found.endTime = "Pick an end time.";
+    if (startIso && typedEndIso && typedEndIso <= startIso) found.endDate = "The end has to be after the start.";
+    if (action !== "draft" && !location.trim()) found.location = "Add a location.";
+    return found;
   }
 
-  const previewWhen = (() => {
-    if (!startDate || !startTime) return "WED · 5:00 – 7:00 PM";
-    const { startIso, endIso } = computeIsoRange();
-    return `${formatDayColumn(startIso).weekday} · ${formatTimeRange(startIso, endIso)}`;
-  })();
+  /** Only what the visitor changed, so it doesn't undo what someone else saved in the meantime. */
+  function changesTo(before: Event, startIso: string, endIso: string): EventChanges {
+    const datesChanged =
+      startDate !== saved.start.date || startTime !== saved.start.time || endDate !== saved.end.date || endTime !== saved.end.time;
+    return {
+      event: {
+        ...(title.trim() !== before.title && { title: title.trim() }),
+        ...(location.trim() !== before.location && { location: location.trim() }),
+        ...(rsvpLink.trim() !== (before.rsvpLink ?? "") && { rsvpLink: rsvpLink.trim() }),
+        ...(datesChanged && { startDate: startIso, endDate: endIso }),
+      },
+      ...(description.trim() !== (before.description ?? "").trim() && { description: description.trim() }),
+    };
+  }
 
-  async function submit(status: "draft" | "posted") {
-    const newErrors: Record<string, string> = {};
-    if (!title.trim()) newErrors.title = "Add a title for this event.";
-    if (status === "posted") {
-      if (!startDate) newErrors.startDate = "Pick a start date.";
-      if (!startTime) newErrors.startTime = "Pick a start time.";
-      if (!location.trim()) newErrors.location = "Add a location.";
-    }
-    setErrors(newErrors);
-    if (Object.keys(newErrors).length > 0) return;
+  async function submit(action: Action) {
+    const found = findErrors(action);
+    setErrors(found);
+    if (Object.keys(found).length > 0 || !startIso || !endIso || !club) return;
 
-    if (!clubId) return;
-
-    const { startIso, endIso } = computeIsoRange();
-
-    setSubmitting(status);
+    setSubmitting(action);
     try {
-      const { eventId } = await api.createEvent(clubId, {
-        event: { title: title.trim(), location: location.trim(), rsvpLink: rsvpLink.trim(), startDate: startIso, endDate: endIso },
-        description: description.trim(),
-        status,
-      });
-      if (status === "posted") navigate(`/event/${eventId}`);
-      else navigate("/event/create");
-    } catch {
-      setErrors({ submit: "We couldn’t save this event right now. Please try again." });
-    } finally {
+      let id = event?.id;
+      if (event) {
+        await api.updateEvent(event.id, { ...changesTo(event, startIso, endIso), ...(action === "posted" && { status: "posted" }) });
+      } else {
+        const body = { title: title.trim(), location: location.trim(), rsvpLink: rsvpLink.trim(), startDate: startIso, endDate: endIso };
+        ({ eventId: id } = await api.createEvent(club.id, { event: body, description: description.trim(), status: action === "posted" ? "posted" : "draft" }));
+      }
+      navigate(action === "draft" ? "/event/create" : `/event/${id}`);
+    } catch (e) {
+      const refused: Record<string, string> = {};
+      for (const { field, message } of toApiError(e).fields) {
+        if (API_FIELDS[field]) refused[API_FIELDS[field]] = `This ${message}.`;
+        else refused.submit = `The ${field} ${message}.`;
+      }
+      setErrors(Object.keys(refused).length > 0 ? refused : { submit: actionError(e, "save this event") });
       setSubmitting(null);
     }
   }
+
+  const saveButtons = (size: "m" | "l") =>
+    editing ? (
+      <Button variant="primary" size={size} disabled={submitting !== null} onClick={() => submit("changes")}>
+        SAVE CHANGES
+      </Button>
+    ) : (
+      <>
+        <Button variant="outline" size="m" disabled={submitting !== null} onClick={() => submit("draft")}>
+          SAVE DRAFT
+        </Button>
+        <Button variant="primary" size={size} disabled={submitting !== null} onClick={() => submit("posted")}>
+          POST EVENT
+        </Button>
+      </>
+    );
 
   return (
     <AppShell>
       <PageContainer detail>
         <div className={classes.page}>
-          {isDesktop && <Breadcrumb segments={["CREATE", "NEW EVENT", (club?.name ?? "").toUpperCase()]} to="/event/create" />}
-          <PageHeader eyebrow="CREATE" title="NEW EVENT" />
+          {isDesktop && (
+            <Breadcrumb
+              segments={editing ? ["EVENTS", event.title.toUpperCase(), "EDIT"] : ["CREATE", "NEW EVENT", (club?.name ?? "").toUpperCase()]}
+              to={editing ? `/event/${event.id}` : "/event/create"}
+            />
+          )}
+          <PageHeader eyebrow={editing ? "EVENTS" : "CREATE"} title={editing ? "EDIT EVENT" : "NEW EVENT"} />
 
           <div className={classes.row}>
             <div className={classes.formCol}>
@@ -200,9 +274,12 @@ export default function EventForm() {
                       <span className={`${classes.hostedByEyebrow} text-meta-mono-caps`}>HOSTED BY</span>
                       <span className={`${classes.hostedByName} text-body-m-strong`}>{club.name}</span>
                     </span>
-                    <Button to="/event/create" variant="ghost" size="s">
-                      CHANGE
-                    </Button>
+                    {/* An event that exists can't move to another club. */}
+                    {!event && (
+                      <Button to="/event/create" variant="ghost" size="s">
+                        CHANGE
+                      </Button>
+                    )}
                   </div>
                 )}
                 <Field id="event-title" label="Event title" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} errorText={errors.title} />
@@ -211,12 +288,12 @@ export default function EventForm() {
               <div className={classes.card}>
                 <h2 className={`${classes.cardTitle} text-heading-m`}>When &amp; where</h2>
                 <div className={classes.fieldRow}>
-                  <Field id="start-date" label="Starts" required type="date" icon={<IconCalendar size={18} />} value={startDate} onChange={(e) => setStartDate(e.currentTarget.value)} errorText={errors.startDate} />
+                  <Field id="start-date" label="Starts" required type="date" icon={<IconCalendar size={18} />} value={startDate} onChange={(e) => changeStartDate(e.currentTarget.value)} errorText={errors.startDate} />
                   <Field id="start-time" label="Start time" required type="time" icon={<IconClock size={18} />} value={startTime} onChange={(e) => setStartTime(e.currentTarget.value)} errorText={errors.startTime} />
                 </div>
                 <div className={classes.fieldRow}>
-                  <Field id="end-date" label="Ends" type="date" icon={<IconCalendar size={18} />} value={endDate} onChange={(e) => setEndDate(e.currentTarget.value)} />
-                  <Field id="end-time" label="End time" type="time" icon={<IconClock size={18} />} value={endTime} onChange={(e) => setEndTime(e.currentTarget.value)} />
+                  <Field id="end-date" label="Ends" type="date" icon={<IconCalendar size={18} />} value={endDate} onChange={(e) => setEndDate(e.currentTarget.value)} errorText={errors.endDate} />
+                  <Field id="end-time" label="End time" type="time" icon={<IconClock size={18} />} value={endTime} onChange={(e) => setEndTime(e.currentTarget.value)} errorText={errors.endTime} />
                 </div>
                 <Field id="location" label="Location" required icon={<IconMapPin size={18} />} value={location} onChange={(e) => setLocation(e.currentTarget.value)} errorText={errors.location} />
               </div>
@@ -257,11 +334,12 @@ export default function EventForm() {
                   placeholder="https://forms.gle/…"
                   value={rsvpLink}
                   onChange={(e) => setRsvpLink(e.currentTarget.value)}
+                  errorText={errors.rsvpLink}
                 />
               </div>
 
               {errors.submit && (
-                <p className="text-caption" style={{ color: "var(--state-danger-soft)" }}>
+                <p role="alert" className="text-caption" style={{ color: "var(--state-danger-soft)" }}>
                   {errors.submit}
                 </p>
               )}
@@ -271,12 +349,7 @@ export default function EventForm() {
                   <Button variant="ghost" size="m" onClick={() => navigate(-1)}>
                     CANCEL
                   </Button>
-                  <Button variant="outline" size="m" disabled={submitting !== null} onClick={() => submit("draft")}>
-                    SAVE DRAFT
-                  </Button>
-                  <Button variant="primary" size="l" disabled={submitting !== null} onClick={() => submit("posted")}>
-                    POST EVENT
-                  </Button>
+                  {saveButtons("l")}
                 </div>
               )}
             </div>
@@ -286,7 +359,7 @@ export default function EventForm() {
                 <p className={`${classes.previewEyebrow} text-meta-mono-caps`}>LIVE PREVIEW</p>
                 <div className={classes.previewCard}>
                   <div className={classes.previewArt}>
-                    <EventArt src={flyerPreviewUrl ?? undefined} alt={title || "Event flyer"} size="100%" radius={0} clubId={club?.id ?? 0} title={title || "New event"} />
+                    <EventArt src={flyerPreviewUrl ?? event?.flyer} alt={title || "Event flyer"} size="100%" radius={0} clubId={club?.id ?? 0} title={title || "New event"} />
                     {startDate && <span className={`${classes.dateBadge} text-meta-mono-caps`}>{shortDateBadge(startDate)}</span>}
                     <span className={classes.previewLogo}>
                       <ClubLogo clubId={club?.id ?? 0} name={club?.name ?? "Hunter CS"} logo={club?.logo} size={40} />
@@ -299,7 +372,7 @@ export default function EventForm() {
 
                 <p className={`${classes.previewRowEyebrow} text-meta-mono-caps`}>ON THE HOME LIST</p>
                 <div className={classes.previewRow}>
-                  <EventArt src={flyerPreviewUrl ?? undefined} alt="" size={56} radius={10} clubId={club?.id ?? 0} title={title || "New event"} />
+                  <EventArt src={flyerPreviewUrl ?? event?.flyer} alt="" size={56} radius={10} clubId={club?.id ?? 0} title={title || "New event"} />
                   <span className={classes.previewRowText}>
                     <p className="text-meta-mono-caps" style={{ color: "var(--brand-primary)" }}>
                       {previewWhen}
@@ -315,12 +388,7 @@ export default function EventForm() {
 
       {!isDesktop && (
         <div className={classes.actionBar}>
-          <Button variant="outline" size="m" disabled={submitting !== null} onClick={() => submit("draft")}>
-            SAVE DRAFT
-          </Button>
-          <Button variant="primary" size="m" disabled={submitting !== null} onClick={() => submit("posted")}>
-            POST EVENT
-          </Button>
+          {saveButtons("m")}
         </div>
       )}
     </AppShell>

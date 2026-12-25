@@ -9,6 +9,7 @@ import type {
   ApiEvent,
   ApiEventDetail,
   ApiMyClub,
+  EventChanges,
   EventListParams,
   NewClubBody,
   NewEventBody,
@@ -73,6 +74,11 @@ export function createApi(getToken: () => string | null) {
       events(`/clubs/${clubId}/events/drafts`, params, getToken()),
     createEvent: (clubId: string | number, body: NewEventBody) =>
       request<{ eventId: number }>(`/clubs/${clubId}/events`, { method: "POST", body, token: getToken() }),
+    /** Like getEvent, but for the event's managers, so drafts too. */
+    getManagedEvent: async (eventId: string | number): Promise<Event> =>
+      toEventDetail((await request<{ event: ApiEventDetail }>(`/auth/events/${eventId}`, { token: getToken() })).event),
+    updateEvent: async (eventId: string | number, body: EventChanges): Promise<Event> =>
+      toEventDetail((await request<{ event: ApiEventDetail }>(`/auth/events/${eventId}`, { method: "PATCH", body, token: getToken() })).event),
   };
 }
 

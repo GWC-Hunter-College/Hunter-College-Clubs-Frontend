@@ -155,7 +155,8 @@ each verified to show up where it should (Events, Home, the club page); a 390px-
 Home, Club, and Event for the mobile chrome; and the "disabled mode uses the real API URL and OIDC
 provider" test. `tests/api.spec.ts` checks the mock against the real API's JSON and messages, and
 how the API client handles failures. `tests/reads.spec.ts` checks slow, failed and empty states, and past events in
-pages. `tests/membership.spec.ts` checks the signed-in pages, joining and leaving. `tests/layout.spec.ts` opens every page at phone (390px),
+pages. `tests/membership.spec.ts` checks the signed-in pages, joining and leaving. `tests/events.spec.ts` checks
+drafts, posting, editing and cancelling. `tests/layout.spec.ts` opens every page at phone (390px),
 tablet (820px), laptop (1024px) and desktop (1440px) widths and fails if the page sticks out sideways or a button is
 cut off or covered. `.github/workflows/tests.yml` runs the build, lint and this suite on every pull
 request, whatever branch it targets. Optional Google Fonts responses are stubbed to exercise

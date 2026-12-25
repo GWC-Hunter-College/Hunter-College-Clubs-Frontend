@@ -10,6 +10,7 @@ import Button from "../components/ui/Button";
 import ClubLogo from "../components/ui/ClubLogo";
 import EventArt from "../components/ui/EventArt";
 import { RoleLabel, StatusPill, type Role } from "../components/ui/Pills";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import Gate from "../components/ui/Gate";
 import { useMobileDetailHeader } from "../components/shell/useShell";
 import useMyClubs from "../hooks/useMyClubs";
@@ -22,10 +23,10 @@ export default function EventCreateStep1() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const auth = useAuthInfo();
   const navigate = useNavigate();
-  const { clubs } = useMyClubs();
+  const { clubs, loading, error, reload } = useMyClubs();
   const managedClubs = useMemo(() => clubs.filter((c) => c.role === "eboard" || c.role === "owner"), [clubs]);
   const managedIds = useMemo(() => managedClubs.map((c) => c.id), [managedClubs]);
-  const { drafts } = useDrafts(managedIds);
+  const { drafts, loading: draftsLoading, error: draftsError, reload: reloadDrafts } = useDrafts(managedIds);
 
   const [selected, setSelected] = useState<number | null>(null);
 
@@ -35,7 +36,7 @@ export default function EventCreateStep1() {
 
   useMobileDetailHeader("New event", "/create");
 
-  if (!auth.signedIn) {
+  if (!auth.loading && (!auth.signedIn || error?.status === 401 || draftsError?.status === 401)) {
     return (
       <AppShell>
         <PageContainer>
@@ -62,6 +63,13 @@ export default function EventCreateStep1() {
           <div className={classes.panels}>
             <div className={classes.panel}>
               <p className={`${classes.eyebrow} text-meta-mono-caps`}>START A NEW EVENT FOR</p>
+              {loading && <Loading />}
+              {error && <LoadFailed what="your clubs" error={error} onRetry={reload} />}
+              {!loading && !error && managedClubs.length === 0 && (
+                <p className="text-body-m" style={{ margin: 0, color: "var(--text-secondary)" }}>
+                  You don&rsquo;t manage any clubs yet.
+                </p>
+              )}
               <div className={classes.clubRows}>
                 {managedClubs.map((club) => {
                   const isSelected = selected === club.id;
@@ -99,9 +107,11 @@ export default function EventCreateStep1() {
               </div>
             </div>
 
-            {drafts.length > 0 && (
+            {(drafts.length > 0 || draftsLoading || draftsError) && (
               <div className={classes.panel}>
                 <p className={`${classes.eyebrow} text-meta-mono-caps`}>OR PICK UP A DRAFT</p>
+                {draftsLoading && <Loading />}
+                {draftsError && <LoadFailed what="your drafts" error={draftsError} onRetry={reloadDrafts} />}
                 <div className={classes.draftRows}>
                   {drafts.map((draft) => {
                     const club = draft.owner ? clubsById.get(draft.owner.id) : undefined;

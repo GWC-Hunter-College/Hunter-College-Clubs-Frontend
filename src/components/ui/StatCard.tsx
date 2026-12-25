@@ -3,7 +3,8 @@ import classes from "./StatCard.module.css";
 
 type StatCardProps = {
   icon: ReactNode;
-  number: number;
+  /** Text when the number isn't known. */
+  number: number | string;
   label: string;
   mobile?: boolean;
 };

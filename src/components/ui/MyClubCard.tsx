@@ -9,12 +9,14 @@ type MyClubCardProps = {
   club: Club;
   role: Role;
   nextEventLabel?: string;
+  /** True while the club's events aren't loaded, so it can't say there are none. */
+  eventsUnknown?: boolean;
   mobile?: boolean;
 };
 
 const canManage = (role: Role) => role === "eboard" || role === "owner";
 
-export default function MyClubCard({ club, role, nextEventLabel, mobile }: MyClubCardProps) {
+export default function MyClubCard({ club, role, nextEventLabel, eventsUnknown, mobile }: MyClubCardProps) {
   if (mobile) {
     return (
       <div className={classes.mobileCard}>
@@ -47,7 +49,7 @@ export default function MyClubCard({ club, role, nextEventLabel, mobile }: MyClu
       <hr className={classes.rule} />
       <div className={`${classes.next} text-meta-mono-caps`}>
         <IconCalendarEvent size={18} aria-hidden="true" style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
-        <span>{nextEventLabel ? `NEXT · ${nextEventLabel}` : "No upcoming events"}</span>
+        <span>{nextEventLabel ? `NEXT · ${nextEventLabel}` : eventsUnknown ? "NEXT · –" : "No upcoming events"}</span>
       </div>
       <div className={classes.actions}>
         {canManage(role) && (

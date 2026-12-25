@@ -48,6 +48,9 @@ Either way the page gets an `ApiError`:
 | 409 | It clashes with something that exists, such as a club's name |
 | 500 and up | The backend's fault |
 
+Pages show the sign-in gate on a 401. When an action fails, `actionError` in `src/api/messages.ts` picks
+what to say.
+
 ## Endpoints in use
 
 | Endpoint | Signed in | Used by |

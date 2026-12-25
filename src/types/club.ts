@@ -1,44 +1,38 @@
-// src/types/clubs.ts
+import type { ApiClub, ApiClubDetail, ApiMyClub, Role } from "../api/types";
+
 export type Club = {
   id: number;
   name: string;
   logo?: string;
-  role?: "member" | "eboard" | "owner";
+  /** The viewer's role. Only on clubs from GET /me/clubs. */
+  role?: Role;
   description: string;
+  /** Topic keys in lowercase, such as "women in stem". The chips show them in capitals. */
   tags: string[];
+  /** Not on clubs from GET /me/clubs. */
   memberCount?: number;
+  verified: boolean;
+  website?: string;
 };
 
-const normalizeRole = (v: unknown): Club["role"] => {
-  const s = String(v ?? "").toLowerCase();
-  return s === "member" || s === "eboard" || s === "owner" ? (s as Club["role"]) : undefined;
-};
+export const toClub = (club: ApiClub): Club => ({
+  id: club.id,
+  name: club.name,
+  logo: club.thumbnailUrl,
+  description: club.description ?? "",
+  tags: club.tags,
+  memberCount: club.memberCount,
+  verified: club.verified,
+});
 
-export const fromJsonClub = (input: unknown): Club | null => {
-  if (!input || typeof input !== "object") return null;
-  const v = input as Record<string, unknown>;
+export const toClubDetail = (club: ApiClubDetail): Club => ({ ...toClub(club), website: club.website_url ?? undefined });
 
-  const id = Number(v.id);
-  const name = typeof v.name === "string" ? v.name : (typeof v.title === "string" ? v.title : "");
-
-  if (!Number.isFinite(id) || !name) return null;
-
-  const logo = [v.logo, v.thumbnailUrl, v.image].find((src): src is string => typeof src === "string");
-
-  return {
-    id,
-    name,
-    logo,
-    role: normalizeRole(v.role),
-    description: typeof v.description === "string" ? v.description : "",
-    tags: Array.isArray(v.tags) ? v.tags.filter((t: unknown) => typeof t === "string") : [],
-    memberCount: typeof v.memberCount === "number" ? v.memberCount : undefined,
-  };
-};
-
-// Accepts: an array, or an envelope { clubs: [...] }
-export const fromJsonClubs = (input: unknown): Club[] => {
-  const envelope = (input as { clubs?: unknown } | null)?.clubs;
-  const arr: unknown[] = Array.isArray(input) ? input : Array.isArray(envelope) ? envelope : [];
-  return arr.map(fromJsonClub).filter((club): club is Club => club !== null);
-};
+export const toMyClub = (club: ApiMyClub): Club => ({
+  id: club.id,
+  name: club.name,
+  logo: club.thumbnailUrl,
+  role: club.role,
+  description: "",
+  tags: [],
+  verified: club.verified,
+});

@@ -15,9 +15,9 @@ import Gate from "../components/ui/Gate";
 import { useHideMobileTabBar, useMobileDetailHeader } from "../components/shell/useShell";
 import useClub from "../hooks/useClub";
 import useMembership from "../hooks/useMembership";
-import useClubEvents from "../hooks/useClubEvents";
+import useApi from "../hooks/useApi";
+import useDrafts from "../hooks/useDrafts";
 import { useAuthInfo } from "../types/auth";
-import { API_BASE_URL } from "../config";
 import { formatDayColumn, formatTimeRange } from "../lib/datetime";
 import { wallTimeToUtcIso } from "../lib/timezone";
 import classes from "./EventForm.module.css";
@@ -44,13 +44,14 @@ export default function EventForm() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const navigate = useNavigate();
   const auth = useAuthInfo();
+  const api = useApi();
 
   const { club } = useClub(clubId);
   const { role } = useMembership(clubId);
-  const { events } = useClubEvents(clubId);
   const canManage = role === "eboard" || role === "owner";
+  const { drafts } = useDrafts(club && canManage ? [club.id] : []);
 
-  const draft = useMemo(() => events.find((e) => String(e.id) === draftId), [events, draftId]);
+  const draft = useMemo(() => drafts.find((e) => String(e.id) === draftId), [drafts, draftId]);
 
   const [title, setTitle] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -161,30 +162,18 @@ export default function EventForm() {
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
 
-    const token = auth.getAccessToken();
-    if (!token || !clubId) return;
+    if (!clubId) return;
 
     const { startIso, endIso } = computeIsoRange();
 
     setSubmitting(status);
     try {
-      const res = await fetch(`${API_BASE_URL}/clubs/${clubId}/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          event: { title: title.trim(), location: location.trim(), rsvpLink: rsvpLink.trim() || undefined, startDate: startIso, endDate: endIso },
-          description: description.trim() || undefined,
-          status,
-          flyer: flyerPreviewUrl ?? undefined,
-          altText: altText.trim() || undefined,
-        }),
+      const { eventId } = await api.createEvent(clubId, {
+        event: { title: title.trim(), location: location.trim(), rsvpLink: rsvpLink.trim(), startDate: startIso, endDate: endIso },
+        description: description.trim(),
+        status,
       });
-      if (!res.ok) {
-        setErrors({ submit: "We couldn’t save this event right now. Please try again." });
-        return;
-      }
-      const json = await res.json();
-      if (status === "posted") navigate(`/event/${json.eventId}`);
+      if (status === "posted") navigate(`/event/${eventId}`);
       else navigate("/event/create");
     } catch {
       setErrors({ submit: "We couldn’t save this event right now. Please try again." });

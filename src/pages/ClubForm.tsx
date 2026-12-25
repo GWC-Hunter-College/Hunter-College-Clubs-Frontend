@@ -13,7 +13,7 @@ import { ChipFilter } from "../components/ui/Pills";
 import Gate from "../components/ui/Gate";
 import { useHideMobileTabBar, useMobileDetailHeader } from "../components/shell/useShell";
 import { useAuthInfo } from "../types/auth";
-import { API_BASE_URL } from "../config";
+import useApi from "../hooks/useApi";
 import { initialsFor } from "../lib/clubTint";
 import classes from "./ClubForm.module.css";
 
@@ -24,6 +24,7 @@ export default function ClubForm() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const navigate = useNavigate();
   const auth = useAuthInfo();
+  const api = useApi();
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -71,26 +72,13 @@ export default function ClubForm() {
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
 
-    const token = auth.getAccessToken();
-    if (!token) return;
-
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/clubs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          club: { name: name.trim(), description: description.trim() },
-          logo: logoPreviewUrl ?? undefined,
-          tags: topics,
-        }),
+      const { clubId } = await api.createClub({
+        club: { name: name.trim(), description: description.trim() },
+        tags: topics.map((topic) => topic.toLowerCase()),
       });
-      if (!res.ok) {
-        setErrors({ submit: "We couldn’t create this club right now. Please try again." });
-        return;
-      }
-      const json = await res.json();
-      navigate(`/club/${json.clubId}`);
+      navigate(`/club/${clubId}`);
     } catch {
       setErrors({ submit: "We couldn’t create this club right now. Please try again." });
     } finally {

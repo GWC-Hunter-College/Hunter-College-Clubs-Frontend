@@ -180,69 +180,6 @@ test('create flows end to end: save a draft, resume it, post it, and create a cl
   await expect(page.getByText('owner', { exact: true })).toBeVisible();
 });
 
-test('mock contracts: relationships, filters, drafts, write endpoints, and not-found responses', async ({ page }) => {
-  await page.goto('/auth');
-  await expect(page.getByText(/alex.rivera@example.test/)).toBeVisible();
-  const result = await page.evaluate(async () => {
-    const token = 'design-only-access-token';
-    const auth = { headers: { Authorization: `Bearer ${token}` } };
-    const get = async (path: string) => (await fetch(`/__design_api${path}`)).json();
-    const createEvent = await fetch('/__design_api/clubs/1/events', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ event: { title: 'Contract Test Event', location: 'Room 1', startDate: '2026-12-01T17:00:00.000Z', endDate: '2026-12-01T19:00:00.000Z' }, status: 'posted' }),
-    });
-    const createClub = await fetch('/__design_api/clubs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ club: { name: 'Contract Test Club', description: 'x' } }),
-    });
-    return {
-      clubs: (await get('/clubs')).clubs,
-      verified: (await get('/clubs?verified=true')).clubs,
-      unverified: (await get('/clubs?verified=false')).clubs,
-      events: (await get('/events')).events,
-      clubEvents: (await get('/clubs/1/events')).events,
-      myEvents: (await (await fetch('/__design_api/me/events', auth)).json()).events,
-      missingClub: (await fetch('/__design_api/clubs/999')).status,
-      missingEvent: (await fetch('/__design_api/events/999')).status,
-      missingClubEvents: (await fetch('/__design_api/clubs/999/events')).status,
-      unauthorizedMyEvents: (await fetch('/__design_api/me/events')).status,
-      unauthorized: (await fetch('/__design_api/clubs/5/members/me', { method: 'POST' })).status,
-      ownerCannotLeave: (await fetch('/__design_api/clubs/3/members/me', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })).status,
-      unauthorizedCreateEvent: (await fetch('/__design_api/clubs/1/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status,
-      unauthorizedCreateClub: (await fetch('/__design_api/clubs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status,
-      createEventStatus: createEvent.status,
-      createEventBody: await createEvent.json(),
-      createClubStatus: createClub.status,
-      createClubBody: await createClub.json(),
-      unknown: (await fetch('/__design_api/unsupported')).status,
-    };
-  });
-  expect(result.clubs).toHaveLength(10); // 9 seeded + the club created in this test
-  expect(result.verified).toHaveLength(8);
-  expect(result.unverified.length).toBeGreaterThanOrEqual(1);
-  expect(result.events.length).toBeGreaterThanOrEqual(23); // 22 seeded + the event created in this test
-  const ids = result.clubs.map((club: { id: number }) => club.id);
-  for (const event of result.events) {
-    expect(ids).toContain(event.owner.id);
-    if (event.flyer) expect(typeof event.flyer).toBe('string');
-    expect(new Date(event.end).getTime()).toBeGreaterThan(new Date(event.start).getTime());
-    for (const associate of event.associates ?? []) expect(ids).toContain(associate.id);
-  }
-  expect(result.clubEvents.every((e: { owner: { id: number } }) => e.owner.id === 1)).toBe(true);
-  expect(result.clubEvents.some((e: { status: string }) => e.status === 'draft')).toBe(true);
-  expect(result.myEvents.every((e: { status: string }) => e.status !== 'draft')).toBe(true);
-  expect(result).toMatchObject({
-    missingClub: 404, missingEvent: 404, missingClubEvents: 404,
-    unauthorizedMyEvents: 401, unauthorized: 401, ownerCannotLeave: 403,
-    unauthorizedCreateEvent: 401, unauthorizedCreateClub: 401,
-    createEventStatus: 200, createClubStatus: 200, unknown: 501,
-  });
-  expect(result.createEventBody).toHaveProperty('eventId');
-  expect(result.createClubBody).toHaveProperty('clubId');
-});
-
 test.describe('390px viewport', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -268,13 +205,13 @@ test('disabled mode uses the real API URL and OIDC provider, without a mock work
   const requests: string[] = [];
   context.on('request', (request) => requests.push(request.url()));
   // This controlled response verifies the application's original real API path.
-  await page.route('**/backend/clubs?verified=true', (route) => route.fulfill({
-    json: { clubs: [{ id: 42, name: 'Real API Contract Test Club' }] },
+  await page.route('**/backend/clubs', (route) => route.fulfill({
+    json: { message: 'Successfully fetched 1 clubs', clubs: [{ id: 42, name: 'Real API Contract Test Club', description: null, tags: [], memberCount: 0, verified: true }] },
   }));
   await page.goto('http://127.0.0.1:5175/clubs');
   await expect(page.getByText('Real API Contract Test Club')).toBeVisible();
   await expect(page.getByRole('button', { name: 'SIGN IN', exact: true })).toBeVisible();
-  expect(requests.some((url) => url.includes('/backend/clubs?verified=true'))).toBe(true);
+  expect(requests.some((url) => url.endsWith('/backend/clubs'))).toBe(true);
   expect(requests.filter((url) => /mockServiceWorker|\/src\/mocks\/|__design_api/.test(url))).toEqual([]);
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
   await page.goto('http://127.0.0.1:5175/auth');

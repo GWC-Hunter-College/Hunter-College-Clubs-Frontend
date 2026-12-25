@@ -26,6 +26,10 @@ const cognitoAuthConfig = {
   // post_logout_redirect_uri: COGNITO_REDIRECT_URI,
   popup_redirect_uri: COGNITO_REDIRECT_URI,
 
+  // Cognito sends people back with a one-time code in the URL. Left there, reloading the page
+  // would try it again, fail, and make them look signed out.
+  onSigninCallback: () => window.history.replaceState({}, document.title, window.location.pathname),
+
 };
 
 

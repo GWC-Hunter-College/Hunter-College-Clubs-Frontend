@@ -50,6 +50,21 @@ intercepts clients that have explicitly started MSW; a normal page does not acti
 | `/club/create` | The club form, its live preview, and the topic chips (max 3). |
 | `/auth` | Existing auth debug screen, displaying clearly fake tokens and local sign-in/sign-out. |
 
+## Failures on purpose
+
+To see how a page copes when the API fails, set a rule in the browser console and reload. Rules last
+until the tab closes.
+
+```js
+sessionStorage.setItem('design:api', JSON.stringify({
+  'GET /clubs': 500,        // an error with this status
+  'GET /events': 'hang',    // never answers, so the page keeps loading
+  'GET /clubs/1': 0,        // no connection
+  'GET /me/clubs': { clubs: [] }, // this JSON instead
+}));
+sessionStorage.setItem('design:role', 'guest'); // any role in the table below
+```
+
 ## Authentication and state
 
 `src/mocks/MockAuthProvider.tsx` supplies the same `react-oidc-context` context consumed by both
@@ -81,22 +96,21 @@ sent to a server).
 
 ## API contracts and fixtures
 
-`src/mocks/data.ts` builds the in-memory `clubs`/`events` arrays once per page load, adapting the
-original `public/data/demo-*.json` fixtures and `src/mocks/fixtures.ts`'s additions.
-`src/mocks/handlers.ts` serves every endpoint documented in [api.md](api.md) from those arrays,
-mutating them in place for the two `POST` endpoints. `API_BASE_URL` is `/__design_api` in design
-mode, independent of the real env value.
+`src/mocks/handlers.ts` is a small copy of the real backend: the same JSON, rules, sorting, paging
+and error messages, taken from its Go code. When the backend changes, change it to match.
+`src/mocks/data.ts` builds its data once per page load, from `src/mocks/fixtures.ts` and the old
+`public/data/demo-*.json` files. [api.md](api.md) lists the endpoints.
 
-There are **9 clubs** (Girls Who Code + 8 fixture clubs, one of which is an unverified example)
-and **22 events**, including:
-- one multi-day event (Girls Who Code Club Fair, `/event/13`)
+There are **9 clubs** (Girls Who Code + 8 fixture clubs, one of which is unverified) and **82
+events**, including:
+- one event that runs overnight (Girls Who Code Club Fair, `/event/13`)
 - one event with no flyer (Robotics Open Build Lab, `/event/14`)
 - one cancelled event (Campus Sustainability Walk, `/event/17`)
-- two drafts, visible only via their club's Manage tab or step 1 of New Event ("Hack Night" for
-  GWC with no flyer, "Portfolio Night" for Studio Arts)
-- past events spanning four semesters, so the Club page's semester grouping and "LOAD ... AND
-  EARLIER" both have real data to show
-- extra gallery images on the Club Fair event and two past events
+- two drafts, visible only to their club's managers ("Hack Night" for GWC with no flyer,
+  "Portfolio Night" for Studio Arts)
+- 60 past Study Jams for the Computer Science Club, so its past events need a second page
+- past events spanning several semesters for GWC
+- photos on the Club Fair event and two past events
 
 Dates are relative to the browser's current day at startup. Images not in the redesign's asset
 table (old `bit.ly` demo links, `react.svg`) are treated as absent, so `EventArt`/`ClubLogo`
@@ -137,10 +151,10 @@ reload; owners can't leave; the event page's description, RSVP link, share popov
 copy-link button) and `.ics` download; past events and semester grouping; sign-out/sign-in in
 mock auth with the club-create form and its logo preview; the signed-out gates on My Clubs and
 the create flows; the full create-event (draft → resume → post) and create-club flows end to end,
-each verified to show up where it should (Events, Home, the club page); the mock API contracts
-for every endpoint including the two `POST` ones; a 390px-viewport pass over Home, Club, and
-Event checking for no horizontal overflow and the mobile chrome; and the "disabled mode uses the
-real API URL and OIDC provider" test. `tests/layout.spec.ts` opens every page at phone (390px),
+each verified to show up where it should (Events, Home, the club page); a 390px-viewport pass over
+Home, Club, and Event for the mobile chrome; and the "disabled mode uses the real API URL and OIDC
+provider" test. `tests/api.spec.ts` checks the mock against the real API's JSON and messages, and
+how the API client handles failures. `tests/layout.spec.ts` opens every page at phone (390px),
 tablet (820px) and desktop (1440px) widths and fails if the page sticks out sideways or a button is
 cut off or covered. `.github/workflows/tests.yml` runs the build, lint and this suite on every pull
 request, whatever branch it targets. Optional Google Fonts responses are stubbed to exercise
@@ -153,7 +167,5 @@ separately installed Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its 
   isn't available yet." notice when used — no backend endpoint is designed for any of them yet.
 - Created events/clubs and membership changes are session-only: they reset on reload, same as
   before the redesign.
-- Flyer and logo uploads are kept as in-memory `blob:` object URLs; there's no upload endpoint in
-  design mode or the documented backend contract yet.
-- Normal (non-mock) mode still builds and keeps today's working calls (clubs list, club detail,
-  `/me/clubs`, join/leave, Cognito sign-in); the new screens aren't proven against a real backend.
+- Flyers and logos can be picked and previewed, but aren't uploaded yet.
+- Normal (non-mock) mode calls the real API, but hasn't been tried against a running one yet.

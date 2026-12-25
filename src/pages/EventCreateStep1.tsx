@@ -13,7 +13,7 @@ import { RoleLabel, StatusPill, type Role } from "../components/ui/Pills";
 import Gate from "../components/ui/Gate";
 import { useMobileDetailHeader } from "../components/shell/useShell";
 import useMyClubs from "../hooks/useMyClubs";
-import useMyDrafts from "../hooks/useMyDrafts";
+import useDrafts from "../hooks/useDrafts";
 import { useAuthInfo } from "../types/auth";
 import { formatShortDate } from "../lib/datetime";
 import classes from "./EventCreateStep1.module.css";
@@ -25,7 +25,7 @@ export default function EventCreateStep1() {
   const { clubs } = useMyClubs();
   const managedClubs = useMemo(() => clubs.filter((c) => c.role === "eboard" || c.role === "owner"), [clubs]);
   const managedIds = useMemo(() => managedClubs.map((c) => c.id), [managedClubs]);
-  const { drafts } = useMyDrafts(managedIds);
+  const { drafts } = useDrafts(managedIds);
 
   const [selected, setSelected] = useState<number | null>(null);
 

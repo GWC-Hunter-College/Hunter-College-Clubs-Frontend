@@ -65,9 +65,9 @@ If the user is logged out, authenticated requests should return `401`, and the U
 
 ### CORS
 If the backend is separate from the frontend origin, the API must allow:
-- `GET`, `POST`, `DELETE` (at minimum for current membership flows)
-- `Authorization` header
+- `GET`, `POST`, `PATCH` and `DELETE`
+- the `Authorization` and `Content-Type` headers
 - your frontend origin(s) in `Access-Control-Allow-Origin`
 
-### Required endpoints
-See `docs/api.md` for the full contract (endpoints, auth requirements, and which pages use them).
+### Endpoints
+See `docs/api.md` for the endpoints in use, and how errors are handled.

@@ -1,32 +1,15 @@
-import { useEffect, useState } from "react";
-import { API_BASE_URL } from "../config";
-import { fromJsonEvents } from "../types/events";
+import { useCallback } from "react";
+import { everyPage } from "../api";
+import useApi from "./useApi";
+import useLoad from "./useLoad";
 import type { Event } from "../types/events";
 
-/** All non-draft events (drafts are only shown to a club's managers, per screen). */
+const NONE: Event[] = [];
+
+/** Every upcoming event of a verified club, soonest first. Includes cancelled ones. */
 export default function useEvents() {
-  const [events, setEvents] = useState<Event[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/events`);
-        if (!res.ok) throw new Error("Failed to fetch events");
-        const json = await res.json();
-        if (!cancelled) setEvents(fromJsonEvents(json?.events).filter((event) => event.status !== "draft"));
-      } catch (e) {
-        console.error("Failed to fetch events", e);
-        if (!cancelled) setEvents([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return { events, loading };
+  const api = useApi();
+  const load = useCallback(() => everyPage((page) => api.listEvents({ when: "upcoming", ...page })), [api]);
+  const { data, ...rest } = useLoad(load);
+  return { events: data ?? NONE, ...rest };
 }

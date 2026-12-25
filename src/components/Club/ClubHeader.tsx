@@ -11,6 +11,9 @@ type ClubHeaderProps = {
   club: Club;
   role: Role | null;
   signedIn: boolean;
+  /** True while we don't know whether the visitor is a member. */
+  roleLoading: boolean;
+  joining: boolean;
   canManage: boolean;
   /** Text when the exact number isn't known, such as "50+". */
   upcomingCount: number | string;
@@ -26,6 +29,8 @@ export default function ClubHeader({
   club,
   role,
   signedIn,
+  roleLoading,
+  joining,
   canManage,
   upcomingCount,
   pastCount,
@@ -38,7 +43,7 @@ export default function ClubHeader({
   const isMember = Boolean(role);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const membershipControl = isMember ? (
+  const membershipControl = roleLoading ? null : isMember ? (
     <Menu withinPortal position="bottom-start" opened={menuOpen} onChange={setMenuOpen}>
       <Menu.Target>
         <button type="button" className={`${classes.joinedTrigger} text-button-m`} data-open={menuOpen}>
@@ -69,7 +74,7 @@ export default function ClubHeader({
       </Menu.Dropdown>
     </Menu>
   ) : (
-    <Button variant="primary" size="s" onClick={onJoin}>
+    <Button variant="primary" size="s" disabled={joining} onClick={onJoin}>
       + JOIN CLUB
     </Button>
   );

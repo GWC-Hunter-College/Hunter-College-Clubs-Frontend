@@ -3,6 +3,7 @@ import { IconUsersGroup, IconCalendarPlus, IconPlus } from "@tabler/icons-react"
 import AppShell from "../components/shell/AppShell";
 import PageContainer from "../components/ui/PageContainer";
 import PageHeader from "../components/ui/PageHeader";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import Gate from "../components/ui/Gate";
 import OptionCard from "../components/Create/OptionCard";
 import useMyClubs from "../hooks/useMyClubs";
@@ -12,10 +13,10 @@ import classes from "./Create.module.css";
 export default function Create() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const auth = useAuthInfo();
-  const { clubs } = useMyClubs();
+  const { clubs, loading, error, reload } = useMyClubs();
   const canPostEvent = clubs.some((c) => c.role === "eboard" || c.role === "owner");
 
-  if (!auth.signedIn) {
+  if (!auth.loading && (!auth.signedIn || error?.status === 401)) {
     return (
       <AppShell>
         <PageContainer>
@@ -35,7 +36,9 @@ export default function Create() {
       <PageContainer>
         <div className={classes.page}>
           <PageHeader eyebrow="CREATE" title="START SOMETHING" subtitle="Give a new club a home, or post an event for a club you run." />
-          <div className={isDesktop ? classes.cards : classes.mobileCards}>
+          {loading && <Loading />}
+          {error && <LoadFailed what="your clubs" error={error} onRetry={reload} />}
+          {!loading && !error && <div className={isDesktop ? classes.cards : classes.mobileCards}>
             <OptionCard
               icon={<IconUsersGroup size={isDesktop ? 30 : 24} />}
               eyebrow="NEW CLUB"
@@ -60,7 +63,7 @@ export default function Create() {
               disabledNote="You need to be an owner or on the e-board of a club to post events."
               mobile={!isDesktop}
             />
-          </div>
+          </div>}
         </div>
       </PageContainer>
     </AppShell>

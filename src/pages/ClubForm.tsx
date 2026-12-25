@@ -10,6 +10,7 @@ import Button from "../components/ui/Button";
 import ClubLogo from "../components/ui/ClubLogo";
 import { Field, TextareaField, Dropzone } from "../components/ui/Inputs";
 import { ChipFilter } from "../components/ui/Pills";
+import { Loading } from "../components/ui/LoadState";
 import Gate from "../components/ui/Gate";
 import { useHideMobileTabBar, useMobileDetailHeader } from "../components/shell/useShell";
 import { useAuthInfo } from "../types/auth";
@@ -50,6 +51,16 @@ export default function ClubForm() {
       return [...prev, topic];
     });
   };
+
+  if (auth.loading) {
+    return (
+      <AppShell>
+        <PageContainer detail>
+          <Loading />
+        </PageContainer>
+      </AppShell>
+    );
+  }
 
   if (!auth.signedIn) {
     return (

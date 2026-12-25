@@ -8,7 +8,7 @@ const NONE: Club[] = [];
 /** The signed-in visitor's clubs, each with `role` set. Empty when signed out. */
 export default function useMyClubs() {
   const api = useApi();
-  const { signedIn } = useAuthInfo();
-  const { data, ...rest } = useLoad(signedIn ? api.listMyClubs : null);
-  return { clubs: data ?? NONE, ...rest };
+  const { signedIn, loading: signingIn } = useAuthInfo();
+  const { data, loading, ...rest } = useLoad(signedIn ? api.listMyClubs : null);
+  return { clubs: data ?? NONE, loading: loading || signingIn, ...rest };
 }

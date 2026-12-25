@@ -19,6 +19,7 @@ import useMembership from "../hooks/useMembership";
 import { usePastClubEvents, useUpcomingClubEvents } from "../hooks/useClubEvents";
 import useDrafts from "../hooks/useDrafts";
 import useApi from "../hooks/useApi";
+import { actionError, ignoreStatus } from "../api/messages";
 import { useAuthInfo } from "../types/auth";
 import { copyToClipboard, nativeShare, canNativeShare } from "../lib/share";
 import { IconBell } from "@tabler/icons-react";
@@ -34,7 +35,9 @@ export default function Club() {
   const api = useApi();
 
   const { club, error: clubError, notFound, reload: reloadClub } = useClub(clubId);
-  const { role, reload: refreshMembership } = useMembership(clubId);
+  const { role, loading: roleLoading, error: roleError, reload: refreshMembership } = useMembership(clubId);
+  // A session that ended on the server counts as signed out, whatever the browser thinks.
+  const signedIn = auth.signedIn && roleError?.status !== 401;
   const upcoming = useUpcomingClubEvents(clubId);
   const past = usePastClubEvents(clubId);
   const canManage = role === "eboard" || role === "owner";
@@ -42,6 +45,7 @@ export default function Club() {
 
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const tabParam = searchParams.get("tab");
@@ -79,16 +83,20 @@ export default function Club() {
 
   const handleJoin = async () => {
     if (!club) return;
-    if (!auth.signedIn) {
+    if (!signedIn) {
       auth.signIn();
       return;
     }
+    setJoining(true);
     setError(null);
     try {
-      await api.joinClub(club.id);
-      await refreshMembership();
-    } catch {
-      setError("We couldn’t join this club right now. Please try again.");
+      // 409 means they're already in, perhaps from another tab. The refresh will show it.
+      await api.joinClub(club.id).catch(ignoreStatus(409));
+      await Promise.all([refreshMembership(), reloadClub()]);
+    } catch (e) {
+      setError(actionError(e, "join this club"));
+    } finally {
+      setJoining(false);
     }
   };
 
@@ -97,13 +105,14 @@ export default function Club() {
     setLeaving(true);
     setError(null);
     try {
-      await api.leaveClub(club.id);
-      await refreshMembership();
-      setLeaveOpen(false);
-    } catch {
-      setError("We couldn’t leave this club right now. Please try again.");
+      // 404 means they're already out.
+      await api.leaveClub(club.id).catch(ignoreStatus(404));
+      await Promise.all([refreshMembership(), reloadClub()]);
+    } catch (e) {
+      setError(actionError(e, "leave this club"));
     } finally {
       setLeaving(false);
+      setLeaveOpen(false); // the error, if any, is on the page behind it
     }
   };
 
@@ -139,11 +148,21 @@ export default function Club() {
       <PageContainer detail>
         <div className={classes.page}>
           {isDesktop && <Breadcrumb segments={[origin === "my-clubs" ? "MY CLUBS" : "CLUBS", club.name.toUpperCase()]} to={origin === "my-clubs" ? "/my-clubs" : "/clubs"} />}
-          {error && <p className={`${classes.error} text-caption`}>{error}</p>}
+          {error && <p role="alert" className={`${classes.error} text-caption`}>{error}</p>}
+          {roleError && signedIn && (
+            <p role="alert" className={`${classes.error} text-caption`}>
+              We couldn&rsquo;t check your membership of this club.{" "}
+              <Button variant="ghost" size="s" onClick={refreshMembership}>
+                TRY AGAIN
+              </Button>
+            </p>
+          )}
           <ClubHeader
             club={club}
             role={role}
-            signedIn={auth.signedIn}
+            signedIn={signedIn}
+            roleLoading={roleLoading || (signedIn && roleError !== null)}
+            joining={joining}
             canManage={canManage}
             upcomingCount={countOf(upcoming)}
             pastCount={`${countOf(past)}${past.hasMore ? "+" : ""}`}

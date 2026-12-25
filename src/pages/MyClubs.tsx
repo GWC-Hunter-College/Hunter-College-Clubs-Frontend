@@ -14,13 +14,12 @@ import { RoleLabel, type Role } from "../components/ui/Pills";
 import { MonthHeader, AgendaDay, MobileDayGroup } from "../components/ui/Agenda";
 import ComingSoonPanel from "../components/ui/ComingSoonPanel";
 import Button from "../components/ui/Button";
+import { Loading, LoadFailed } from "../components/ui/LoadState";
 import Gate from "../components/ui/Gate";
 import useMyClubs from "../hooks/useMyClubs";
 import useMyEvents from "../hooks/useMyEvents";
 import { useAuthInfo } from "../types/auth";
-import { isUpcoming } from "../types/events";
 import type { Event } from "../types/events";
-import type { Club } from "../types/club";
 import { formatDayLabel, formatMonthHeader, formatTimeRange } from "../lib/datetime";
 import { downloadIcs } from "../lib/ics";
 import classes from "./MyClubs.module.css";
@@ -28,24 +27,21 @@ import classes from "./MyClubs.module.css";
 export default function MyClubs() {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const auth = useAuthInfo();
-  const { clubs, loading: clubsLoading } = useMyClubs();
-  const { events, loading: eventsLoading } = useMyEvents();
+  const { clubs, loading: clubsLoading, error: clubsError, reload: reloadClubs } = useMyClubs();
+  const { events: upcomingEvents, loading: eventsLoading, error: eventsError, reload: reloadEvents } = useMyEvents();
   const [query, setQuery] = useState("");
 
   const clubsById = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
-
-  const upcomingEvents = useMemo(
-    () => events.filter((e) => isUpcoming(e)).sort((a, b) => +new Date(a.start) - +new Date(b.start)),
-    [events],
-  );
 
   const managedCount = clubs.filter((c) => c.role === "eboard" || c.role === "owner").length;
 
   const nextEventByClub = useMemo(() => {
     const map = new Map<number, string>();
     for (const event of upcomingEvents) {
-      if (!event.owner || map.has(event.owner.id)) continue;
-      map.set(event.owner.id, `${formatDayLabel(event.start, event.timezone)} · ${event.title}`);
+      if (event.status === "cancelled") continue;
+      for (const club of [event.owner, ...event.associates]) {
+        if (club && !map.has(club.id)) map.set(club.id, `${formatDayLabel(event.start, event.timezone)} · ${event.title}`);
+      }
     }
     return map;
   }, [upcomingEvents]);
@@ -53,9 +49,7 @@ export default function MyClubs() {
   const q = query.trim().toLowerCase();
   const filteredClubs = q ? clubs.filter((c) => c.name.toLowerCase().includes(q)) : clubs;
   const filteredEvents = q
-    ? upcomingEvents.filter(
-        (e) => e.title.toLowerCase().includes(q) || (e.owner && clubsById.get(e.owner.id)?.name.toLowerCase().includes(q)),
-      )
+    ? upcomingEvents.filter((e) => e.title.toLowerCase().includes(q) || e.owner?.name.toLowerCase().includes(q))
     : upcomingEvents;
 
   const monthGroups = useMemo(() => {
@@ -78,7 +72,7 @@ export default function MyClubs() {
     return months;
   }, [filteredEvents]);
 
-  if (!auth.signedIn) {
+  if (!auth.loading && (!auth.signedIn || clubsError?.status === 401 || eventsError?.status === 401)) {
     return (
       <AppShell>
         <PageContainer>
@@ -93,8 +87,6 @@ export default function MyClubs() {
     );
   }
 
-  const loading = clubsLoading || eventsLoading;
-
   return (
     <AppShell>
       <PageContainer>
@@ -105,7 +97,11 @@ export default function MyClubs() {
             subtitle="Everything from the clubs you’re part of, in one place."
           />
 
-          {!loading && clubs.length === 0 ? (
+          {clubsLoading ? (
+            <Loading />
+          ) : clubsError ? (
+            <LoadFailed what="your clubs" error={clubsError} onRetry={reloadClubs} />
+          ) : clubs.length === 0 ? (
             <ComingSoonPanel
               icon={<IconUsersGroup size={30} />}
               title="You haven’t joined any clubs yet"
@@ -122,7 +118,7 @@ export default function MyClubs() {
                 <StatCard icon={<IconUsersGroup size={22} />} number={clubs.length} label="clubs you’re in" mobile={!isDesktop} />
                 <StatCard
                   icon={<IconCalendarEvent size={22} />}
-                  number={upcomingEvents.length}
+                  number={eventsLoading || eventsError ? "–" : upcomingEvents.length}
                   label="upcoming events from your clubs"
                   mobile={!isDesktop}
                 />
@@ -149,6 +145,7 @@ export default function MyClubs() {
                       club={club}
                       role={club.role as Role}
                       nextEventLabel={nextEventByClub.get(club.id)}
+                      eventsUnknown={eventsLoading || eventsError !== null}
                       mobile={!isDesktop}
                     />
                   ))}
@@ -157,7 +154,11 @@ export default function MyClubs() {
 
               <section>
                 <SectionHeader eyebrow="UPCOMING" title="From your clubs" />
-                {monthGroups.length === 0 ? (
+                {eventsLoading ? (
+                  <Loading />
+                ) : eventsError ? (
+                  <LoadFailed what="your events" error={eventsError} onRetry={reloadEvents} />
+                ) : monthGroups.length === 0 ? (
                   <p className="text-body-m" style={{ color: "var(--text-muted)" }}>
                     {q ? `No events match “${query}”.` : "No upcoming events from your clubs yet."}
                   </p>
@@ -170,7 +171,7 @@ export default function MyClubs() {
                           isDesktop ? (
                             <AgendaDay key={day.key} iso={day.iso}>
                               {day.events.map((event) => (
-                                <MyClubsEventRow key={event.id} event={event} club={event.owner ? clubsById.get(event.owner.id) : undefined} />
+                                <MyClubsEventRow key={event.id} event={event} role={event.owner && clubsById.get(event.owner.id)?.role} />
                               ))}
                             </AgendaDay>
                           ) : (
@@ -179,7 +180,7 @@ export default function MyClubs() {
                                 <MyClubsEventRow
                                   key={event.id}
                                   event={event}
-                                  club={event.owner ? clubsById.get(event.owner.id) : undefined}
+                                  role={event.owner && clubsById.get(event.owner.id)?.role}
                                   mobile
                                 />
                               ))}
@@ -199,7 +200,9 @@ export default function MyClubs() {
   );
 }
 
-function MyClubsEventRow({ event, club, mobile }: { event: Event; club?: Club; mobile?: boolean }) {
+/** `role` is missing when the visitor's club only co-hosts the event. */
+function MyClubsEventRow({ event, role, mobile }: { event: Event; role?: Role; mobile?: boolean }) {
+  const club = event.owner;
   return (
     <EventRow
       to={`/event/${event.id}`}
@@ -219,7 +222,7 @@ function MyClubsEventRow({ event, club, mobile }: { event: Event; club?: Club; m
         <span className={classes.meta}>
           {!mobile && <ClubLogo clubId={club?.id ?? 0} name={club?.name ?? "Hunter CS"} logo={club?.logo} size={18} />}
           <span>{club?.name ?? "Hunter CS"} &middot; {event.location}</span>
-          {club?.role && <RoleLabel role={club.role as Role} />}
+          {role && <RoleLabel role={role} />}
         </span>
       }
       onCalendar={event.status === "cancelled" ? undefined : () => downloadIcs(event, `${window.location.origin}/event/${event.id}`)}

@@ -10,10 +10,14 @@ import { getSignedIn, memberships, MOCK_ACCESS_TOKEN } from './state';
 // https://github.com/GWC-Hunter-College/Event-Management-System.
 
 const BASE = '/__design_api';
+/** Stands in for the storage bucket that files are uploaded to. */
+const STORAGE = '/__design_storage';
 export const STUDENT_ID = 'design-demo-user';
 const TOPICS = ['technology', 'arts', 'community', 'women in stem', 'career', 'sports'];
 const MAX_LINE = 255;
 const MAX_TEXT = 16_383;
+const MAX_ALT_TEXT = 1000;
+const ENDINGS: Record<string, string> = { 'image/gif': '.gif', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 
 // IDs for club/event creation start well above the seeded fixture range.
 let nextEventId = 1000;
@@ -144,6 +148,56 @@ function applyEventBody(body: Body, before: Editable, problems: Problems): Edita
   return after;
 }
 
+// ---- Images ----
+
+/** What's been uploaded, by object key, and the images that have been confirmed. */
+const files = new Map<string, Blob>();
+const savedImages = new Set<string>();
+const logoIds = new Map<number, string>();
+
+/** Checks the part that asking for a link and confirming have in common. */
+function readFile(body: Body, problems: Problems) {
+  const filename = readText(body, 'filename', 'filename', MAX_LINE, problems);
+  problems.check(Boolean(filename), 'filename', 'is required');
+  const ending = ENDINGS[String(body.mimetype)];
+  problems.check(Boolean(ending), 'mimetype', 'must be image/gif, image/jpeg, image/png or image/webp');
+  return ending;
+}
+
+async function uploadLink(info: Info, folder: string) {
+  const problems = new Problems();
+  const ending = readFile(await readBody(info), problems);
+  problems.throwIfAny();
+  const imageId = crypto.randomUUID();
+  const objectKey = `${folder}${imageId}${ending}`;
+  return { uploadUrl: `${location.origin}${STORAGE}/${objectKey}`, imageId, objectKey };
+}
+
+async function confirmUpload(info: Info, folder: string) {
+  const body = await readBody(info);
+  const problems = new Problems();
+  const ending = readFile(body, problems);
+  const altText = readText(body, 'altText', 'altText', MAX_ALT_TEXT, problems) ?? null;
+  const id = String(body.imageId ?? '');
+  const key = String(body.objectKey ?? '');
+  problems.check(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id), 'imageId', 'must be the one that came with the upload link');
+  problems.check(key === `${folder}${id}${ending}`, 'objectKey', 'must be the one that came with the upload link');
+  problems.throwIfAny();
+  const file = files.get(key);
+  problems.check(file !== undefined, 'objectKey', 'has no file yet, so upload it first');
+  problems.throwIfAny();
+  return {
+    id,
+    altText,
+    /** Gives the address of the image, which has to be new unless it's the current one. */
+    save() {
+      if (savedImages.has(id)) throw new Refusal(409, 'This upload was saved before, and has been replaced since. Upload the file again.');
+      savedImages.add(id);
+      return URL.createObjectURL(file!);
+    },
+  };
+}
+
 // ---- Lists ----
 
 function paging(query: URLSearchParams) {
@@ -218,9 +272,10 @@ export function createHandlers({ clubs, events }: Awaited<ReturnType<typeof load
 
   return [
     // Pretend failures, for checking how a page copes: see "Failures on purpose" in docs/design-mode.md.
-    http.all(`${BASE}/*`, async ({ request }) => {
+    http.all(/\/__design_(api|storage)\//, async ({ request }) => {
+      const { pathname } = new URL(request.url);
       const rules = JSON.parse(sessionStorage.getItem('design:api') ?? '{}') as Record<string, number | 'hang' | object>;
-      const rule = rules[`${request.method} ${new URL(request.url).pathname.slice(BASE.length)}`];
+      const rule = rules[pathname.startsWith(STORAGE) ? 'PUT storage' : `${request.method} ${pathname.slice(BASE.length)}`];
       if (rule === undefined) return undefined;
       if (rule === 'hang') await delay('infinite');
       if (rule === 0) return HttpResponse.error();
@@ -344,6 +399,41 @@ export function createHandlers({ clubs, events }: Awaited<ReturnType<typeof load
       Object.assign(event, after, { title, updatedAt: apiTime(new Date()) });
       return { message: `Successfully updated event ${event.id}`, event: eventDetail(event) };
     })),
+
+    http.post(`${BASE}/auth/events/:eventId/thumbnails`, signedIn((info) => {
+      const event = requireEventManager(readId(info, 'eventId'));
+      return uploadLink(info, `events/${event.id}/thumbnails/`);
+    })),
+    http.post(`${BASE}/clubs/:clubId/events/:eventId/thumbnails/confirm`, signedIn(async (info) => {
+      const clubId = readId(info, 'clubId');
+      const event = requireEventManager(readId(info, 'eventId'));
+      const upload = await confirmUpload(info, `events/${event.id}/thumbnails/`);
+      if (!clubsOf(event).includes(clubId)) throw new Refusal(404, `No events found with eventId ${event.id}`);
+      if (event.flyer?.id !== upload.id) event.flyer = { id: upload.id, url: upload.save(), altText: upload.altText };
+      return { message: 'Flyer saved', eventId: event.id, thumbnailUrl: event.flyer!.url };
+    })),
+    http.post(`${BASE}/clubs/:clubId/thumbnails`, signedIn((info) => {
+      const club = requireClubManager(readId(info, 'clubId'));
+      return uploadLink(info, `clubs/${club.id}/thumbnails/`);
+    })),
+    http.post(`${BASE}/clubs/:clubId/thumbnails/confirm`, signedIn(async (info) => {
+      const club = requireClubManager(readId(info, 'clubId'));
+      const upload = await confirmUpload(info, `clubs/${club.id}/thumbnails/`);
+      if (logoIds.get(club.id) !== upload.id) {
+        club.logo = upload.save();
+        logoIds.set(club.id, upload.id);
+      }
+      return { message: 'Logo saved', clubId: club.id, thumbnailUrl: club.logo };
+    })),
+    // Like the real storage: the link is the permission, and only fits the type it was made for.
+    http.put(`${STORAGE}/*`, async ({ request }) => {
+      const key = new URL(request.url).pathname.slice(STORAGE.length + 1);
+      const type = request.headers.get('Content-Type') ?? '';
+      if (request.headers.has('Authorization')) return new HttpResponse(null, { status: 400 });
+      if (!ENDINGS[type] || !key.endsWith(ENDINGS[type])) return new HttpResponse(null, { status: 403 });
+      files.set(key, new Blob([await request.arrayBuffer()], { type }));
+      return new HttpResponse(null, { status: 200 });
+    }),
 
     // The backend's answer for a path it doesn't have. The log makes a missing mock easy to spot.
     http.all(`${BASE}/*`, ({ request }) => {

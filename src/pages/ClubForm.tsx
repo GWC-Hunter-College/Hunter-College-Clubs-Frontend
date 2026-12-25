@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "@mantine/hooks";
-import { IconPlus } from "@tabler/icons-react";
+import { IconAlertTriangle, IconPlus } from "@tabler/icons-react";
 import AppShell from "../components/shell/AppShell";
 import PageContainer from "../components/ui/PageContainer";
 import PageHeader from "../components/ui/PageHeader";
@@ -10,6 +10,9 @@ import Button from "../components/ui/Button";
 import ClubLogo from "../components/ui/ClubLogo";
 import { Field, TextareaField, Dropzone } from "../components/ui/Inputs";
 import { ChipFilter } from "../components/ui/Pills";
+import ComingSoonPanel from "../components/ui/ComingSoonPanel";
+import { toApiError } from "../api";
+import { actionError } from "../api/messages";
 import { Loading } from "../components/ui/LoadState";
 import Gate from "../components/ui/Gate";
 import { useHideMobileTabBar, useMobileDetailHeader } from "../components/shell/useShell";
@@ -34,6 +37,8 @@ export default function ClubForm() {
   const [topics, setTopics] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  /** Set when the club exists but its logo didn't upload, with what went wrong. */
+  const [logoFailed, setLogoFailed] = useState<{ clubId: number; reason: string } | null>(null);
 
   useMobileDetailHeader("New club", "/create");
   useHideMobileTabBar(true);
@@ -77,6 +82,42 @@ export default function ClubForm() {
     );
   }
 
+  async function uploadLogoAndOpen(clubId: number) {
+    setSubmitting(true);
+    try {
+      if (logoFile) await api.uploadLogo(clubId, logoFile);
+      navigate(`/club/${clubId}`);
+    } catch (e) {
+      setLogoFailed({ clubId, reason: actionError(e, "upload it") });
+      setSubmitting(false);
+    }
+  }
+
+  // Not the form again: its CREATE CLUB would make a second club.
+  if (logoFailed) {
+    return (
+      <AppShell>
+        <PageContainer detail>
+          <ComingSoonPanel
+            icon={<IconAlertTriangle size={30} />}
+            title="Your club is created, but its logo isn’t saved"
+            text={logoFailed.reason}
+            action={
+              <>
+                <Button variant="outline" size="m" disabled={submitting} onClick={() => uploadLogoAndOpen(logoFailed.clubId)}>
+                  TRY AGAIN
+                </Button>
+                <Button to={`/club/${logoFailed.clubId}`} variant="ghost" size="m">
+                  CONTINUE WITHOUT A LOGO
+                </Button>
+              </>
+            }
+          />
+        </PageContainer>
+      </AppShell>
+    );
+  }
+
   async function submit() {
     const newErrors: Record<string, string> = {};
     if (!name.trim()) newErrors.name = "Give your club a name.";
@@ -84,17 +125,23 @@ export default function ClubForm() {
     if (Object.keys(newErrors).length > 0) return;
 
     setSubmitting(true);
+    let clubId: number;
     try {
-      const { clubId } = await api.createClub({
+      ({ clubId } = await api.createClub({
         club: { name: name.trim(), description: description.trim() },
         tags: topics.map((topic) => topic.toLowerCase()),
-      });
-      navigate(`/club/${clubId}`);
-    } catch {
-      setErrors({ submit: "We couldn’t create this club right now. Please try again." });
-    } finally {
+      }));
+    } catch (e) {
+      const { status, message, fields } = toApiError(e);
+      const nameProblem = fields.find(({ field }) => field === "club.name");
+      if (status === 409) setErrors({ name: `${message}.` });
+      else if (nameProblem) setErrors({ name: `This ${nameProblem.message}.` });
+      else if (fields.length > 0) setErrors({ submit: `The ${fields[0].field.replace("club.", "")} ${fields[0].message}.` });
+      else setErrors({ submit: actionError(e, "create this club") });
       setSubmitting(false);
+      return;
     }
+    await uploadLogoAndOpen(clubId);
   }
 
   const previewName = name.trim() || "Your club name";
@@ -139,7 +186,7 @@ export default function ClubForm() {
               </div>
 
               {errors.submit && (
-                <p className="text-caption" style={{ color: "var(--state-danger-soft)" }}>
+                <p role="alert" className="text-caption" style={{ color: "var(--state-danger-soft)" }}>
                   {errors.submit}
                 </p>
               )}

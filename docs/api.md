@@ -67,6 +67,18 @@ what to say.
 | `GET /clubs/{clubId}/events/drafts` | ✓ e-board and owners | Club's Manage tab, New event |
 | `POST /clubs/{clubId}/events` | ✓ e-board and owners | New event |
 | `GET` and `PATCH /auth/events/{eventId}` | ✓ e-board and owners of any of its clubs | Event form for drafts and edits, and cancelling on Event |
+| `POST /auth/events/{eventId}/thumbnails`, then `POST /clubs/{clubId}/events/{eventId}/thumbnails/confirm` | ✓ e-board and owners of any of its clubs | Event form's flyer |
+| `POST /clubs/{clubId}/thumbnails`, then `…/thumbnails/confirm` | ✓ e-board and owners | New club's logo |
+
+## Uploading images
+
+`uploadFlyer` and `uploadLogo` do three things: ask for a link, `PUT` the file to it, and confirm.
+The link goes straight to the storage bucket, works for a minute, and never gets the visitor's token.
+**The bucket's CORS rules have to allow `PUT` with a `Content-Type` header from the site's address.**
+
+The event or club is saved before its image. If the image then fails, trying again only updates what
+exists, so there's never a second event or club. Alt text can only be saved together with a flyer, and
+nothing can remove a flyer or logo yet.
 
 ## Worth knowing
 

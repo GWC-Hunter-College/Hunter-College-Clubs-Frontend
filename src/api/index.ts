@@ -2,7 +2,7 @@ import { toClub, toClubDetail, toMyClub } from "../types/club";
 import type { Club } from "../types/club";
 import { toEvent, toEventDetail } from "../types/events";
 import type { Event } from "../types/events";
-import { request } from "./client";
+import { putFile, request } from "./client";
 import type {
   ApiClub,
   ApiClubDetail,
@@ -13,6 +13,7 @@ import type {
   EventListParams,
   NewClubBody,
   NewEventBody,
+  UploadLink,
 } from "./types";
 
 export { ApiError, toApiError } from "./client";
@@ -47,6 +48,14 @@ export function createApi(getToken: () => string | null) {
   const events = async (path: string, params: EventListParams, token?: string | null): Promise<Event[]> =>
     (await request<{ events: ApiEvent[] }>(`${path}${query(params)}`, { token })).events.map(toEvent);
 
+  /** Asks for a link, sends the file there, and tells the API it has arrived. */
+  const uploadImage = async <T>(linkPath: string, confirmPath: string, file: File, altText?: string): Promise<T> => {
+    const about = { filename: file.name, mimetype: file.type };
+    const { uploadUrl, imageId, objectKey } = await request<UploadLink>(linkPath, { method: "POST", body: about, token: getToken() });
+    await putFile(uploadUrl, file);
+    return request<T>(confirmPath, { method: "POST", body: { ...about, imageId, objectKey, ...(altText && { altText }) }, token: getToken() });
+  };
+
   return {
     // Public
     listEvents: (params: EventListParams = {}) => events("/events", params),
@@ -79,6 +88,16 @@ export function createApi(getToken: () => string | null) {
       toEventDetail((await request<{ event: ApiEventDetail }>(`/auth/events/${eventId}`, { token: getToken() })).event),
     updateEvent: async (eventId: string | number, body: EventChanges): Promise<Event> =>
       toEventDetail((await request<{ event: ApiEventDetail }>(`/auth/events/${eventId}`, { method: "PATCH", body, token: getToken() })).event),
+    /** `clubId` is any one of the event's clubs. The alt text can only be set together with a flyer. */
+    uploadFlyer: (clubId: number, eventId: number, file: File, altText?: string) =>
+      uploadImage<{ eventId: number; thumbnailUrl: string }>(
+        `/auth/events/${eventId}/thumbnails`,
+        `/clubs/${clubId}/events/${eventId}/thumbnails/confirm`,
+        file,
+        altText,
+      ),
+    uploadLogo: (clubId: number, file: File) =>
+      uploadImage<{ clubId: number; thumbnailUrl: string }>(`/clubs/${clubId}/thumbnails`, `/clubs/${clubId}/thumbnails/confirm`, file),
   };
 }
 

@@ -79,6 +79,9 @@ export type EventChanges = {
   status?: EventStatus;
 };
 
+/** What the API answers when asked for a link to upload an image. The link works for a minute. */
+export type UploadLink = { uploadUrl: string; imageId: string; objectKey: string };
+
 export type NewClubBody = {
   club: { name: string; description?: string | null };
   /** Up to three topic keys, in lowercase. */

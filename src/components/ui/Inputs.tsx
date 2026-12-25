@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ChangeEvent, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import type { ChangeEvent, DragEvent, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 import { IconSearch, IconPhotoPlus, IconX, IconChevronDown, IconAlertTriangle } from "@tabler/icons-react";
 import classes from "./Inputs.module.css";
 import { SoonPill } from "./Pills";
@@ -67,6 +67,8 @@ export function TextareaField({ label, helperText, id, ...rest }: TextareaFieldP
   );
 }
 
+const IMAGE_TYPES = ["image/png", "image/jpeg"];
+
 type DropzoneProps = {
   label: string;
   prompt?: string;
@@ -79,7 +81,13 @@ export function Dropzone({ label, prompt = "Drop a file here, or click to upload
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
+  const [wrongType, setWrongType] = useState(false);
+
   const handleFiles = (f: File | null) => {
+    // A dropped file can be anything, and some systems let you pick other types too.
+    const wrong = f !== null && !IMAGE_TYPES.includes(f.type);
+    setWrongType(wrong);
+    if (wrong) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(f ? URL.createObjectURL(f) : null);
     onChange(f);
@@ -91,7 +99,7 @@ export function Dropzone({ label, prompt = "Drop a file here, or click to upload
       <input
         ref={inputRef}
         type="file"
-        accept="image/png,image/jpeg"
+        accept={IMAGE_TYPES.join(",")}
         hidden
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
           handleFiles(e.currentTarget.files?.[0] ?? null);
@@ -114,11 +122,26 @@ export function Dropzone({ label, prompt = "Drop a file here, or click to upload
           </button>
         </div>
       ) : (
-        <button type="button" className={classes.dropzone} onClick={() => inputRef.current?.click()}>
+        <button
+          type="button"
+          className={classes.dropzone}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e: DragEvent) => e.preventDefault()}
+          onDrop={(e: DragEvent) => {
+            e.preventDefault(); // or the browser would leave the page to open the file
+            const dropped = e.dataTransfer.files[0];
+            if (dropped) handleFiles(dropped);
+          }}
+        >
           <IconPhotoPlus size={32} aria-hidden="true" />
           <span className="text-body-m-strong">{prompt}</span>
           {help && <span className={`${classes.helperText} text-caption`}>{help}</span>}
         </button>
+      )}
+      {wrongType && (
+        <span role="alert" className={`${classes.errorText} text-caption`}>
+          Use a PNG or JPG file.
+        </span>
       )}
     </div>
   );

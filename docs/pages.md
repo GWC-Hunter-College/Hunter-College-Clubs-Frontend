@@ -129,6 +129,7 @@ Data:
 - `GET /auth/events/:eventId` (authenticated), for one that exists
 - `POST /clubs/:clubId/events` (authenticated), to save a new one
 - `PATCH /auth/events/:eventId` (authenticated), to save one that exists
+- The flyer upload in [api.md](api.md#uploading-images), after saving
 
 ## `/club/create` New club
 File: `src/pages/ClubForm.tsx`
@@ -139,6 +140,7 @@ Purpose:
 
 Data:
 - `POST /clubs` (authenticated) — creates the club and makes the viewer its owner
+- The logo upload in [api.md](api.md#uploading-images), after creating
 
 ## `/auth` Auth Debug
 File: `src/pages/Auth.tsx`

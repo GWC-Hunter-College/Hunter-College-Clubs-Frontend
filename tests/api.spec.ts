@@ -150,9 +150,45 @@ test.describe('the mock matches the real API', () => {
     expect(await patch(14, {})).toEqual({ status: 403, json: { error: "Only the e-board and owners of the event's clubs can do this" } });
   });
 
+  test('uploading a flyer and a logo', async ({ page }) => {
+    const invalid = (...errors: Array<[string, string]>) => ({ status: 400, json: { error: 'Validation failed', errors: errors.map(([field, message]) => ({ field, message })) } });
+    const about = { filename: 'a.png', mimetype: 'image/png' };
+    const put = (url: string, headers: Record<string, string>) => page.evaluate(async ({ url, headers }) =>
+      (await fetch(url, { method: 'PUT', headers, body: new Blob(['x']) })).status, { url, headers });
+
+    for (const { link, confirm, folder, answer } of [
+      { link: '/auth/events/30/thumbnails', confirm: '/clubs/1/events/30/thumbnails/confirm', folder: 'events/30/thumbnails/', answer: { message: 'Flyer saved', eventId: 30 } },
+      { link: '/clubs/1/thumbnails', confirm: '/clubs/1/thumbnails/confirm', folder: 'clubs/1/thumbnails/', answer: { message: 'Logo saved', clubId: 1 } },
+    ]) {
+      expect(await call(page, 'POST', link, { body: { filename: '', mimetype: 'image/svg+xml' } })).toEqual(
+        invalid(['filename', 'is required'], ['mimetype', 'must be image/gif, image/jpeg, image/png or image/webp']));
+      const first = (await call(page, 'POST', link, { body: about })).json;
+      expect(keys(first)).toEqual(['imageId', 'objectKey', 'uploadUrl']);
+      expect(first.objectKey).toBe(`${folder}${first.imageId}.png`);
+
+      const body = { ...about, imageId: first.imageId, objectKey: first.objectKey, altText: 'A robot' };
+      expect(await call(page, 'POST', confirm, { body })).toEqual(invalid(['objectKey', 'has no file yet, so upload it first']));
+      expect(await put(first.uploadUrl, { 'Content-Type': 'image/jpeg' })).toBe(403);
+      expect(await put(first.uploadUrl, { 'Content-Type': 'image/png' })).toBe(200);
+      expect(await call(page, 'POST', confirm, { body: { ...body, objectKey: 'other' } })).toEqual(invalid(['objectKey', 'must be the one that came with the upload link']));
+      const saved = await call(page, 'POST', confirm, { body });
+      expect(saved).toEqual({ status: 200, json: { ...answer, thumbnailUrl: expect.any(String) } });
+      expect(await call(page, 'POST', confirm, { body })).toEqual(saved); // twice is harmless
+
+      const second = (await call(page, 'POST', link, { body: about })).json;
+      await put(second.uploadUrl, { 'Content-Type': 'image/png' });
+      expect((await call(page, 'POST', confirm, { body: { ...about, imageId: second.imageId, objectKey: second.objectKey } })).status).toBe(200);
+      expect((await call(page, 'POST', confirm, { body })).status).toBe(409);
+    }
+    expect((await call(page, 'POST', '/auth/events/14/thumbnails', { body: about })).status).toBe(403);
+    expect((await call(page, 'POST', '/clubs/2/thumbnails', { body: about })).status).toBe(403);
+    expect((await call(page, 'POST', '/clubs/3/events/30/thumbnails/confirm', { body: { ...about, imageId: 'x' } })).status).toBe(400);
+  });
+
   test('signed-in endpoints refuse a request without a token', async ({ page }) => {
     for (const [method, path] of [
       ['GET', '/me/clubs'], ['GET', '/me/events'], ['POST', '/clubs'], ['POST', '/clubs/1/members/me'], ['DELETE', '/clubs/1/members/me'],
+      ['POST', '/auth/events/30/thumbnails'], ['POST', '/clubs/1/thumbnails'], ['POST', '/clubs/1/thumbnails/confirm'],
       ['GET', '/auth/events/30'], ['PATCH', '/auth/events/30'], ['POST', '/clubs/1/events'], ['GET', '/clubs/1/events/drafts'],
     ]) expect(await call(page, method, path, { signedIn: false })).toEqual({ status: 401, json: { error: 'Missing or invalid token' } });
     expect(await call(page, 'GET', '/nothing-here')).toEqual({ status: 404, json: { error: "There's nothing at /nothing-here" } });

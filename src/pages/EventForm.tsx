@@ -99,7 +99,8 @@ export default function EventForm() {
     );
   }
 
-  const host = eventId ? existing.data?.owner : newFor.club;
+  // An event can outlive the club that owned it, and then only its co-hosts are left.
+  const host = eventId ? (existing.data?.owner ?? existing.data?.associates[0]) : newFor.club;
   const status = failed?.error?.status;
   const canManage = eventId ? status !== 403 : membership.role === "eboard" || membership.role === "owner";
   let instead = null;
@@ -128,20 +129,23 @@ export default function EventForm() {
   return <Form key={eventId ?? `new-${params.clubId}`} event={existing.data ?? undefined} club={host ?? undefined} />;
 }
 
-/** `event` is what's being changed, or undefined for a new one. */
-function Form({ event, club }: { event?: Event; club?: Host }) {
+/** `loaded` is the event being changed, or undefined for a new one. */
+function Form({ event: loaded, club }: { event?: Event; club?: Host }) {
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const navigate = useNavigate();
   const api = useApi();
+  // What's saved so far. A flyer that fails to upload leaves the form open on an event that exists by
+  // then, and trying again must not make another.
+  const [event, setEvent] = useState(loaded);
   const editing = event !== undefined && event.status !== "draft";
 
   // Typed times are the event's own wall-clock times (New York for a new one, since the form has no
   // time zone field), not the browser's. Otherwise the preview and the posted event could differ.
   const timezone = event?.timezone;
-  const [saved] = useState(() => ({
+  const saved = {
     start: event ? utcIsoToWallTime(event.start, timezone) : { date: "", time: "" },
     end: event ? utcIsoToWallTime(event.end, timezone) : { date: "", time: "" },
-  }));
+  };
 
   const [title, setTitle] = useState(event?.title ?? "");
   const [startDate, setStartDate] = useState(saved.start.date);
@@ -215,15 +219,19 @@ function Form({ event, club }: { event?: Event; club?: Host }) {
     if (Object.keys(found).length > 0 || !startIso || !endIso || !club) return;
 
     setSubmitting(action);
+    let savedEvent = event;
     try {
-      let id = event?.id;
       if (event) {
-        await api.updateEvent(event.id, { ...changesTo(event, startIso, endIso), ...(action === "posted" && { status: "posted" }) });
+        savedEvent = await api.updateEvent(event.id, { ...changesTo(event, startIso, endIso), ...(action === "posted" && { status: "posted" }) });
       } else {
         const body = { title: title.trim(), location: location.trim(), rsvpLink: rsvpLink.trim(), startDate: startIso, endDate: endIso };
-        ({ eventId: id } = await api.createEvent(club.id, { event: body, description: description.trim(), status: action === "posted" ? "posted" : "draft" }));
+        const status = action === "posted" ? "posted" : "draft";
+        const { eventId } = await api.createEvent(club.id, { event: body, description: description.trim(), status });
+        savedEvent = {
+          id: eventId, title: body.title, location: body.location, rsvpLink: body.rsvpLink, description: description.trim(),
+          start: startIso, end: endIso, timezone: "America/New_York", status, images: [], imageCount: 0, owner: club, associates: [],
+        };
       }
-      navigate(action === "draft" ? "/event/create" : `/event/${id}`);
     } catch (e) {
       const refused: Record<string, string> = {};
       for (const { field, message } of toApiError(e).fields) {
@@ -231,6 +239,16 @@ function Form({ event, club }: { event?: Event; club?: Host }) {
         else refused.submit = `The ${field} ${message}.`;
       }
       setErrors(Object.keys(refused).length > 0 ? refused : { submit: actionError(e, "save this event") });
+      setSubmitting(null);
+      return;
+    }
+
+    try {
+      if (flyerFile) await api.uploadFlyer(club.id, savedEvent.id, flyerFile, altText.trim());
+      navigate(action === "draft" ? "/event/create" : `/event/${savedEvent.id}`);
+    } catch (e) {
+      setEvent(savedEvent);
+      setErrors({ submit: `Your event is saved, but its flyer isn’t. ${actionError(e, "upload the flyer")}` });
       setSubmitting(null);
     }
   }
@@ -303,7 +321,7 @@ function Form({ event, club }: { event?: Event; club?: Host }) {
                 <Dropzone
                   label="Event flyer"
                   prompt="Drop a file here, or click to upload"
-                  help="PNG or JPG. Square works best. You can post without one."
+                  help={event?.flyer ? "Replaces the current flyer. PNG or JPG. Square works best." : "PNG or JPG. Square works best. You can post without one."}
                   file={flyerFile}
                   onChange={setFlyerFile}
                 />
@@ -312,7 +330,10 @@ function Form({ event, club }: { event?: Event; club?: Host }) {
                   label="Alt text"
                   value={altText}
                   onChange={(e) => setAltText(e.currentTarget.value)}
-                  helperText="Describes the flyer for people using screen readers."
+                  // The API only takes alt text together with a flyer.
+                  disabled={!flyerFile}
+                  maxLength={1000}
+                  helperText={`Describes the flyer for people using screen readers.${flyerFile ? "" : event?.flyer ? " To change it, upload the flyer again." : " Add a flyer first."}`}
                 />
               </div>
 

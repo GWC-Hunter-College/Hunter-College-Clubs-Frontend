@@ -57,3 +57,16 @@ export async function request<T>(path: string, { method = "GET", body, token }: 
   if (typeof json !== "object" || json === null) throw new ApiError(0, "The server's answer wasn't JSON");
   return json as T;
 }
+
+/** Sends a file to storage through a signed link. The link is the permission, so no token goes along. */
+export async function putFile(uploadUrl: string, file: File): Promise<void> {
+  let response: Response;
+  try {
+    // The type is part of the link's signature, so it has to be the one the link was asked for.
+    response = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+  } catch {
+    throw new ApiError(0, "Couldn't reach the file storage");
+  }
+  // Storage's own statuses would mislead: its 403 means the link ran out, not that the visitor may not.
+  if (!response.ok) throw new ApiError(500, `The file storage answered with ${response.status}`);
+}

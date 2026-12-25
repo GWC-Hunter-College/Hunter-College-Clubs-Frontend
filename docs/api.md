@@ -1,172 +1,74 @@
-# API Contract (Frontend Expectations)
+# API
 
-This document lists the HTTP endpoints the frontend calls and the contract it expects. If the
-backend changes, update this file alongside the frontend changes.
+How the site talks to the backend. The backend's own docs are the contract: see
+[`api/`](https://github.com/GWC-Hunter-College/Event-Management-System/tree/staging/api) in the
+Event-Management-System repository.
 
-Implementation notes: the opt-in [local design mode](design-mode.md) mocks every endpoint below.
-`POST /clubs/:clubId/events` and `POST /clubs` are answered in memory (nothing persists past a
-reload) and accept a few mock-only extensions beyond the documented request shape — see each
-endpoint's Notes.
+## One place for every call
 
-## Conventions
+All of it is in `src/api/`. Pages and components never call `fetch` themselves.
 
-### Base URL
-All requests are sent to:
+| File | What it has |
+| --- | --- |
+| `client.ts` | `request`, which adds the address and the token, and `ApiError`, which every failure becomes |
+| `index.ts` | `createApi`, with one typed function per endpoint |
+| `types.ts` | The JSON the backend sends and takes, exactly |
 
-- `${VITE_API_BASE_URL}`
+`src/types/` turns that JSON into the shapes the pages use, such as `Event` and `Club`.
 
-### Auth
-Endpoints marked **Authenticated** require:
+- **To read something in a page**, use a hook from `src/hooks/`. They're built on `useLoad`, which
+  gives `data`, `error`, `loading` and `reload`.
+- **To change something**, get the functions from `useApi()` and catch the `ApiError`.
+- **To add an endpoint**, add its JSON to `types.ts`, a function to `index.ts`, and the same
+  behavior to `src/mocks/handlers.ts`.
 
-- `Authorization: Bearer <access_token>`
+## Address
 
-Token source:
-- OIDC (AWS Cognito) via `react-oidc-context`
-- convenience hook: `src/types/auth.ts` (`useAuthInfo`)
+`VITE_API_BASE_URL`, set when the site is built. Staging and production each build with their own.
+Design mode ignores it and uses the mock at `/__design_api`.
 
-### Response format
-Unless otherwise noted:
-- Responses are JSON.
-- Errors should return a non-2xx status with a JSON body when possible.
+## Tokens
 
-## Endpoints
+Signed-in calls send `Authorization: Bearer <access token>`, from the Cognito session. The token is
+read at the moment of each call, so a renewed one is picked up by itself. If there's no session, the
+call fails as a 401 without a request.
 
-### Events
+## Errors
 
-#### `GET /events`
-Auth: Unauthenticated
-Used by: Home (`/`), Events (`/events`)
+The backend answers with `{"error": "…"}`, plus `errors` when fields of the request were wrong.
+Either way the page gets an `ApiError`:
 
-Retrieves every event, including drafts. Callers filter out `status: "draft"` client-side —
-drafts are never shown in a public list, only to their club's managers.
+| `status` | Meaning |
+| --- | --- |
+| 0 | No usable answer: offline, blocked by CORS, not JSON, or no address set |
+| 400 | Something in the request was wrong. `fields` says which part, when it's known |
+| 401 | Not signed in, or the session ended |
+| 403 | Signed in, but not allowed |
+| 404 | It doesn't exist, or the visitor can't know that it does |
+| 409 | It clashes with something that exists, such as a club's name |
+| 500 and up | The backend's fault |
 
----
+## Endpoints in use
 
-#### `GET /events/:eventId`
-Auth: Unauthenticated
-Used by: Event (`/event/:eventId`)
+| Endpoint | Signed in | Used by |
+| --- | --- | --- |
+| `GET /events` | | Home, Events |
+| `GET /events/{eventId}` | | Event |
+| `GET /clubs` | | Clubs, Home, Events |
+| `GET /clubs/{clubId}` | | Club, Event, New event |
+| `GET /clubs/{clubId}/events` | | Club |
+| `GET /me/clubs` | ✓ | My Clubs, and wherever the visitor's role matters |
+| `GET /me/events` | ✓ | My Clubs |
+| `POST` and `DELETE /clubs/{clubId}/members/me` | ✓ | Club: join and leave |
+| `POST /clubs` | ✓ | New club |
+| `GET /clubs/{clubId}/events/drafts` | ✓ e-board and owners | Club's Manage tab, New event |
+| `POST /clubs/{clubId}/events` | ✓ e-board and owners | New event |
 
-Retrieves a single event by id. `404` when not found.
+## Worth knowing
 
----
-
-#### `GET /clubs/:clubId/events`
-Auth: Unauthenticated
-Used by: Club (`/club/:clubId`), New event step 1 (`/event/create`, to list drafts), New event
-form (`/club/:clubId/event/new`, to prefill from a draft)
-
-Retrieves every event owned by one club, including drafts. `404` when the club doesn't exist.
-
----
-
-#### `GET /me/events`
-Auth: **Authenticated**
-Used by: My Clubs (`/my-clubs`)
-
-Retrieves every non-draft event owned by a club the current user belongs to. `401` when not
-authenticated.
-
----
-
-#### `POST /clubs/:clubId/events`
-Auth: **Authenticated**
-Used by: New event form (`/club/:clubId/event/new`) — Save Draft and Post Event
-
-Request body:
-```json
-{
-  "event": { "title": "string", "location": "string", "rsvpLink": "string?", "startDate": "ISO 8601", "endDate": "ISO 8601", "timezone": "string?" },
-  "description": "string?"
-}
-```
-
-Expected behavior:
-- `200` with `{ "eventId": number }` on success.
-- `401` if not authenticated.
-- `404` if the club doesn't exist.
-
-Notes (mock-side extensions, not yet in the documented shape above — the real backend needs to
-decide how it wants these):
-- `status`: `"draft" | "posted"`, defaults to `"posted"` if omitted.
-- `tags`: `string[]`, accepted but currently unused (the Event type has no tags field).
-- `flyer`: the chosen flyer, as a `blob:` object URL in design mode. There's no upload endpoint
-  yet; a real implementation needs some way to reference an uploaded image.
-- `altText`: alt text for the flyer.
-
----
-
-### Clubs
-
-#### `GET /clubs?verified=true`
-Auth: Unauthenticated
-Used by: Clubs (`/clubs`); Events, Home, and the Club page (to resolve an event's host club
-name/logo by id, since `owners.owner.name` is empty)
-
-Retrieves verified clubs. `verified=false` or omitted retrieves the rest / everything.
-
----
-
-#### `GET /clubs/:clubId`
-Auth: Unauthenticated
-Used by: Club (`/club/:clubId`), Event (`/event/:eventId`, for the host club), New event form
-
-Retrieves a single club's details. `404` when not found.
-
----
-
-#### `POST /clubs`
-Auth: **Authenticated**
-Used by: New club form (`/club/create`)
-
-Request body:
-```json
-{ "club": { "name": "string", "description": "string" } }
-```
-
-Expected behavior:
-- `200` with `{ "clubId": number }` on success. The creator becomes the club's `owner`.
-- `401` if not authenticated.
-- The created club is unverified, so — like on the real backend — it doesn't appear on the Clubs
-  page until verified, but does appear in My Clubs for its owner.
-
-Notes (mock-side extensions, not yet in the documented shape above):
-- `logo`: the chosen logo, as a `blob:` object URL in design mode (same caveat as event flyers).
-- `tags`: `string[]`, the selected topics.
-
----
-
-### Membership
-
-#### `GET /me/clubs`
-Auth: **Authenticated**
-Used by: Club, My Clubs, Create hub, New event step 1, New event form, Event (for the manager
-bar) — everywhere the viewer's role needs to be known
-
-Retrieves the current user's clubs, each with a `role` (`member` | `eboard` | `owner`).
-
----
-
-#### `POST /clubs/:clubId/members/me`
-Auth: **Authenticated**
-Used by: Club page join action
-
-Joins a club as the current user.
-
-Expected behavior:
-- `200` or `201` on success.
-- `401` if not authenticated.
-- `404` if the club doesn't exist.
-
----
-
-#### `DELETE /clubs/:clubId/members/me`
-Auth: **Authenticated**
-Used by: Club page leave action (after the confirm modal)
-
-Leaves a club as the current user.
-
-Expected behavior:
-- `200` or `204` on success.
-- `401` if not authenticated.
-- `403` if the current user owns the club (owners can't leave).
-- `404` if not a member (optional but helpful).
+- **Clubs start unverified.** The public lists leave out unverified clubs and their events. A new
+  club still opens by its link and shows in My Clubs.
+- **Lists have no total.** They come in pages of up to 100, and a page that isn't full is the last.
+- **Drafts are never in a public list.** Only the drafts endpoint has them.
+- **Image links stop working after about an hour.** Never store one.
+- **Topics are lowercase keys**, such as `women in stem`. The chips show them in capitals.

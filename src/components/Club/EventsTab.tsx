@@ -130,7 +130,7 @@ export default function EventsTab({ club, upcoming, past, mobile, canManage, onN
                   mobile={mobile}
                   gap={mobile ? 12 : 20}
                   pad={mobile ? 10 : 12}
-                  photoCount={event.images?.length}
+                  photoCount={event.imageCount}
                   meta={
                     <span className={classes.meta}>
                       {!mobile && <IconMapPin size={14} aria-hidden="true" />}

@@ -16,8 +16,9 @@ import { useMobileDetailHeader, useNavOverride } from "../components/shell/useSh
 import useClub from "../hooks/useClub";
 import useMembership from "../hooks/useMembership";
 import useClubEvents from "../hooks/useClubEvents";
+import useDrafts from "../hooks/useDrafts";
+import useApi from "../hooks/useApi";
 import { useAuthInfo } from "../types/auth";
-import { API_BASE_URL } from "../config";
 import { isUpcoming } from "../types/events";
 import { copyToClipboard, nativeShare, canNativeShare } from "../lib/share";
 import { IconBell } from "@tabler/icons-react";
@@ -30,10 +31,13 @@ export default function Club() {
   const navigate = useNavigate();
   const isDesktop = useMediaQuery("(min-width: 1024px)", true, { getInitialValueInEffect: false });
   const auth = useAuthInfo();
+  const api = useApi();
 
   const { club, loading, notFound } = useClub(clubId);
-  const { role, refresh: refreshMembership } = useMembership(clubId);
+  const { role, reload: refreshMembership } = useMembership(clubId);
   const { events } = useClubEvents(clubId);
+  const canManage = role === "eboard" || role === "owner";
+  const { drafts } = useDrafts(club && canManage ? [club.id] : []);
 
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -41,7 +45,6 @@ export default function Club() {
 
   const tabParam = searchParams.get("tab");
   const activeTab: ClubTab = tabParam === "board" || tabParam === "announcements" || tabParam === "manage" ? tabParam : "events";
-  const canManage = role === "eboard" || role === "owner";
 
   const origin = location.state?.origin === "my-clubs" ? "my-clubs" : "clubs";
 
@@ -61,15 +64,14 @@ export default function Club() {
   useMobileDetailHeader(club?.name ?? "Club", origin === "my-clubs" ? "/my-clubs" : "/clubs", club ? handleShare : undefined);
 
   const { upcoming, past } = useMemo(() => {
-    const nonDraft = events.filter((e) => e.status !== "draft");
-    const up = nonDraft.filter((e) => isUpcoming(e)).sort((a, b) => +new Date(a.start) - +new Date(b.start));
-    const prev = nonDraft.filter((e) => !isUpcoming(e)).sort((a, b) => +new Date(b.start) - +new Date(a.start));
+    const up = events.filter((e) => isUpcoming(e)).sort((a, b) => +new Date(a.start) - +new Date(b.start));
+    const prev = events.filter((e) => !isUpcoming(e)).sort((a, b) => +new Date(b.start) - +new Date(a.start));
     return { upcoming: up, past: prev };
   }, [events]);
 
   const manageRows = useMemo(
-    () => events.filter((e) => e.status === "draft" || (e.status !== "cancelled" && isUpcoming(e))),
-    [events],
+    () => [...drafts, ...upcoming.filter((e) => e.status !== "cancelled")],
+    [drafts, upcoming],
   );
 
   const setTab = (tab: ClubTab) => {
@@ -86,18 +88,9 @@ export default function Club() {
       auth.signIn();
       return;
     }
-    const token = auth.getAccessToken();
-    if (!token) return;
     setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/clubs/${club.id}/members/me`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        setError("We couldn’t join this club right now. Please try again.");
-        return;
-      }
+      await api.joinClub(club.id);
       await refreshMembership();
     } catch {
       setError("We couldn’t join this club right now. Please try again.");
@@ -106,19 +99,10 @@ export default function Club() {
 
   const handleLeave = async () => {
     if (!club) return;
-    const token = auth.getAccessToken();
-    if (!token) return;
     setLeaving(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/clubs/${club.id}/members/me`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        setError("We couldn’t leave this club right now. Please try again.");
-        return;
-      }
+      await api.leaveClub(club.id);
       await refreshMembership();
       setLeaveOpen(false);
     } catch {

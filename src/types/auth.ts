@@ -2,10 +2,13 @@
 import { COGNITO_CLIENT_ID, COGNITO_REDIRECT_URI } from "../config";
 import { useMemo } from "react";
 import { useAuth } from "react-oidc-context";
+import type { AuthContextProps } from "react-oidc-context";
 
 export type AuthInfo = {
   email?: string;
   signedIn: boolean;
+  /** True while a saved session is being read, before we know if the visitor is signed in. */
+  loading: boolean;
   signIn: () => void;
   signOut: () => void;
 
@@ -14,7 +17,7 @@ export type AuthInfo = {
 };
 
 // Given raw react-oidc-context auth, normalize to our shape
-export function deriveAuthInfo(auth: ReturnType<typeof useAuth>): AuthInfo {
+export function deriveAuthInfo(auth: Pick<AuthContextProps, "isLoading" | "isAuthenticated" | "user" | "signinRedirect" | "signoutRedirect">): AuthInfo {
   const email =
     auth?.user?.profile?.email ??
     auth?.user?.profile?.preferred_username ??
@@ -46,6 +49,7 @@ export function deriveAuthInfo(auth: ReturnType<typeof useAuth>): AuthInfo {
   return {
     email,
     signedIn: Boolean(auth?.isAuthenticated),
+    loading: Boolean(auth?.isLoading),
     signIn,
     signOut,
     accessToken,
@@ -54,9 +58,10 @@ export function deriveAuthInfo(auth: ReturnType<typeof useAuth>): AuthInfo {
 }
 
 export function useAuthInfo(): AuthInfo {
-  const raw = useAuth();
+  // Only these parts matter here, and each stays the same until it really changes.
+  const { isLoading, isAuthenticated, user, signinRedirect, signoutRedirect } = useAuth();
   return useMemo(
-    () => deriveAuthInfo(raw),
-    [raw.isAuthenticated, raw.user] // recompute when auth state or user (tokens) change
+    () => deriveAuthInfo({ isLoading, isAuthenticated, user, signinRedirect, signoutRedirect }),
+    [isLoading, isAuthenticated, user, signinRedirect, signoutRedirect],
   );
 }

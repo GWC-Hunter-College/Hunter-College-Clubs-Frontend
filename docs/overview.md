@@ -20,21 +20,16 @@ Auth is handled via `react-oidc-context`.
 - Convenience hook: `src/types/auth.ts` (`useAuthInfo`)
 
 Usage pattern:
-- Get `access_token` from `useAuthInfo()`
-- Call authenticated endpoints with `Authorization: Bearer <access_token>`
+- `useAuthInfo()` says whether the visitor is signed in, and signs them in or out
+- `useApi()` adds the access token to the calls that need it
 
 Notes:
 - `VITE_COGNITO_REDIRECT_URI` must match Cognito settings.
 - `VITE_COGNITO_ISSUER` must match your user pool issuer.
 
-### API integration pattern
-The code uses `fetch` in pages and some components:
-- base URL from `VITE_API_BASE_URL`
-- Bearer auth header when needed
-- JSON parsing and basic error handling
-
-If you want to standardize later:
-- Add a small `src/api/` layer for `fetchJson`, headers, and shared error handling.
+### API calls
+Every call goes through `src/api/`, and pages read with the hooks in `src/hooks/`. See
+[api.md](api.md).
 
 ### State management
 Shared shell state (mobile header mode, active-nav override, tab bar visibility) is handled via
@@ -42,8 +37,7 @@ context in `src/components/shell/` — see `docs/components.md`. Most other stat
 pages via `useState` and `useEffect`, or lives in `src/hooks/` for data fetched from the API.
 
 ### Demo data
-JSON fixtures exist in `public/data/` for demo or local testing.
-Keep any demo fallback explicit so production never silently uses it.
+`public/data/` holds JSON that only [design mode](design-mode.md) reads.
 
 ## Deployment (Staging)
 
@@ -68,7 +62,7 @@ Variables:
 - `VITE_COGNITO_DOMAIN`
 - `VITE_COGNITO_REDIRECT_URI`
 - `VITE_COGNITO_ISSUER`
-- `VITE_API_BASE_URL`
+- `VITE_API_BASE_URL` (the staging backend, such as `https://api.example.com`)
 - `AWS_S3_BUCKET_DESTINATION_STAGING` (example: `s3://your-bucket-name`)
 - `AWS_CF_DIST_ID_STAGING` (CloudFront distribution id)
 

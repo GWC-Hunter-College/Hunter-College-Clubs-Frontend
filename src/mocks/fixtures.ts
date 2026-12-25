@@ -1,37 +1,34 @@
-import type { Club } from '../types/club';
-import type { Event } from '../types/events';
+// Demo content for design mode. data.ts turns it into the mock database.
 
-export type DesignClub = Club & { verified: boolean; thumbnailUrl?: string };
-export type DesignEvent = Event & { description: string };
+export type ClubFixture = { id: number; name: string; logo?: string; description: string; tags: string[]; memberCount: number; verified: boolean };
 
-// GWC (id 1) comes from public/data/demo-club.json. All descriptions are demo copy.
-// memberCount is only set on a few clubs on purpose, to exercise the "only render {n} MEMBERS
-// when present" degrade-cleanly rule from the README.
-export const additionalClubs: DesignClub[] = [
+// GWC (id 1) comes from public/data/demo-club.json. All descriptions are demo copy. Topics are the
+// keys that the backend stores, in lowercase.
+export const additionalClubs: ClubFixture[] = [
   { id: 2, name: 'Computer Science Club', verified: true, memberCount: 88,
     description: 'Build projects, practice technical interviews, and meet other Hunter students who love computing. Our weekly study jams welcome every experience level.',
-    tags: ['Technology', 'Career', 'Academic'] },
+    tags: ['technology', 'career'] },
   { id: 3, name: 'Studio Arts Collective', logo: '/hero.png', verified: true, memberCount: 41,
     description: 'A space for student artists to sketch, share works in progress, and organize campus exhibitions. Join our open studios and collaborative workshops.',
-    tags: ['Arts', 'Creative', 'Community'] },
-  { id: 4, name: 'Culinary Society', logo: '/card.png', verified: true,
+    tags: ['arts', 'community'] },
+  { id: 4, name: 'Culinary Society', logo: '/card.png', verified: true, memberCount: 23,
     description: 'Explore recipes and food traditions with fellow students. We host beginner cooking workshops, recipe exchanges, and community potlucks.',
-    tags: ['Culture', 'Food', 'Social'] },
-  { id: 5, name: 'Robotics Club', verified: true,
+    tags: ['community'] },
+  { id: 5, name: 'Robotics Club', verified: true, memberCount: 35,
     description: 'Design, program, and test small robots with a student team. Bring your curiosity to hands-on build sessions and friendly engineering challenges.',
-    tags: ['Engineering', 'Technology'] },
-  { id: 6, name: 'Chess Club', logo: '/logo.png', verified: true,
+    tags: ['technology'] },
+  { id: 6, name: 'Chess Club', logo: '/logo.png', verified: true, memberCount: 19,
     description: 'Drop in for casual games, learn opening strategies, and take part in friendly campus tournaments. Beginners and experienced players are welcome.',
-    tags: ['Games', 'Social'] },
-  { id: 7, name: 'Climate Action Network', logo: '/hero.png', verified: true,
+    tags: ['community', 'sports'] },
+  { id: 7, name: 'Climate Action Network', logo: '/hero.png', verified: true, memberCount: 27,
     description: 'Connect with students working toward a more sustainable campus through neighborhood cleanups, practical workshops, and community conversations.',
-    tags: ['Service', 'Environment'] },
-  { id: 8, name: 'Film Appreciation Society', logo: '/ra.png', verified: true,
+    tags: ['community'] },
+  { id: 8, name: 'Film Appreciation Society', logo: '/ra.png', verified: true, memberCount: 16,
     description: 'Watch and discuss films from around the world. Our student-led screenings pair thoughtful conversation with a welcoming place to meet new people.',
-    tags: ['Film', 'Arts', 'Culture'] },
-  { id: 9, name: 'Demo Club Awaiting Verification', logo: '/logo.png', verified: false,
+    tags: ['arts', 'community'] },
+  { id: 9, name: 'Demo Club Awaiting Verification', logo: '/logo.png', verified: false, memberCount: 1,
     description: 'A demo club awaiting verification, included to exercise the directory filter.',
-    tags: ['Community'] },
+    tags: ['community'] },
 ];
 
 export const additionalEvents: Array<{
@@ -66,3 +63,6 @@ export const draftEvents: Array<{ id: number; title: string; location: string; c
   { id: 31, title: 'Portfolio Night', location: 'Hunter North, Studio 301', clubId: 3, flyer: '/hero.png', days: 25, durationHours: 3,
     description: 'Studio Arts members present current work for peer feedback ahead of the semester show.' },
 ];
+
+/** Enough weekly past events for one club (Computer Science, id 2) to need a second page. */
+export const pastSeries = { firstId: 100, count: 60, clubId: 2, title: 'Study Jam', location: 'Hunter North, Room 1001B' };

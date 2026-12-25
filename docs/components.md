@@ -56,9 +56,13 @@ Folder: `src/components/ui/`
 - `src/components/Create/` — `OptionCard` (the Create hub's two cards).
 
 ## Hooks
-Folder: `src/hooks/` — one hook per resource, each a thin `fetch` + normalize wrapper: `useClub`,
-`useClubs`, `useClubEvents`, `useClubsById`, `useEvent`, `useEvents`, `useMembership`,
-`useMyClubs`, `useMyEvents`, `useMyDrafts`.
+Folder: `src/hooks/`
+
+- `useApi` — every backend call, as the current visitor (see [api.md](api.md))
+- `useLoad` — runs one read and gives `data`, `error`, `loading` and `reload`
+- One per resource, built on those two: `useClub`, `useClubs`, `useClubEvents`, `useEvent`,
+  `useEvents`, `useMembership`, `useMyClubs`, `useMyEvents`, `useDrafts`
+- `useClubsById` — a lookup of clubs by id
 
 ## Framework-free helpers
 Folder: `src/lib/` — `datetime.ts` (all the date/time formats the designs use), `ics.ts` (.ics
@@ -71,8 +75,8 @@ preview always matches what gets posted).
 Folder: `src/types/`
 
 - `auth.ts` — auth normalization and `useAuthInfo`
-- `club.ts` — `Club` type, `fromJsonClub`/`fromJsonClubs`
-- `events.ts` — `Event` type, `fromJsonEvent`/`fromJsonEvents`, `isUpcoming`
+- `club.ts` — `Club`, and how it's made from the API's JSON
+- `events.ts` — `Event`, how it's made from the API's JSON, and `isUpcoming`
 
 Keep a single "source of truth" type for each domain model, and normalize API payloads into
 those types before rendering.
